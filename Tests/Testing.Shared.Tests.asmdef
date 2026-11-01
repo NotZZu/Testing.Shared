@@ -6,6 +6,7 @@
         "Testing.Shared.Asserts",
         "Testing.Shared.Fakes",
         "Testing.Shared.Traceability",
+        "Testing.Shared.Report",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
