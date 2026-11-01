@@ -28,6 +28,7 @@ Testing.Shared 저장소의 CI(`.github/workflows/ci.yml`)는 푸시할 때마�
 |---|---|
 | "라이선스 시크릿 확인" 단계 실패 | `UNITY_EMAIL`/`UNITY_PASSWORD`가 없다. 1번대로 등록한다. |
 | "EditMode 시험" 단계에서 `Code 400: TimeStamp validation failed` 등 활성화 오류 | game-ci/unity-test-runner 이슈 #336과 같은 증상이다. `UNITY_LICENSE`(.ulf)도 등록해 다시 돌려 본다. 그래도 안 되면 자체 호스팅 실행기(내 PC)로 전환한다. |
+| `no space left on device` (도커 이미지 내려받기 중) | 실행기 디스크 부족이다. `ci.yml`의 "디스크 공간 확보" 단계가 큰 도구를 지운다. 그래도 부족하면 지울 대상을 늘린다. |
 | 도커 이미지를 찾을 수 없음 | `ci.yml`의 `UNITY_VERSION`에 해당하는 GameCI 이미지가 없다. 가까운 버전으로 낮춘다. |
 | "결과 XML이 없다" | 시험 단계가 시작 전에 실패한 것이다. 위 단계 로그를 본다. |
 | 시험 실패로 빨간불 | 시험이 실제로 실패한 것이다. 요약 리포트의 "새 실패"를 확인한다. |

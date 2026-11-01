@@ -23,6 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      # Unity 도커 이미지가 커서 기본 실행기 디스크가 부족해질 수 있다(no space left on device).
+      # 이 작업에 필요 없는 큰 도구를 먼저 지운다. dotnet 은 요약 리포트 단계에서 setup-dotnet 으로 다시 설치한다.
+      - name: 디스크 공간 확보
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
       - uses: actions/checkout@v4
 
       # 시크릿 값은 출력하지 않고, 있는지 없는지만 알려 준다.
