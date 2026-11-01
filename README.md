@@ -43,16 +43,18 @@ public void 예시()
 
 ## Unity 프로젝트에 연결하기
 
-이 폴더 전체가 Unity 패키지입니다(`package.json`). 프로젝트의 `Packages/manifest.json`에 두 가지를 추가합니다.
+이 저장소 전체가 Unity 패키지입니다(`package.json`). 프로젝트의 `Packages/manifest.json`에 두 가지를 추가합니다.
 
 ```
 "dependencies": {
-    "com.shlee.testing-shared": "file:../../Test.Shared"
+    "com.shlee.testing-shared": "https://github.com/NotZZu/Testing.Shared.git#v0.1.0"
 },
 "testables": [ "com.shlee.testing-shared" ]
 ```
 
-`file:` 경로는 프로젝트의 `Packages` 폴더 기준이며, 위 값은 프로젝트 폴더와 이 폴더가 같은 위치(예: 바탕 화면)에 나란히 있을 때의 상대 경로입니다. 위치가 다르면 경로를 맞추거나 절대 경로를 씁니다. `testables`를 넣어야 이 패키지의 자체 테스트가 Test Runner에 보입니다.
+`#v0.1.0`은 태그(버전)입니다. 버전을 올릴 때는 이 값만 바꿉니다. 저장소가 비공개이므로 Unity를 실행하는 PC(또는 CI)에서 해당 저장소를 읽을 수 있는 GitHub 인증이 필요합니다. `testables`를 넣어야 이 패키지의 자체 테스트가 Test Runner에 보입니다.
+
+로컬에서 패키지를 직접 고치며 쓸 때는 git URL 대신 `"file:../../Test.Shared"`처럼 폴더 경로를 쓸 수 있습니다. `file:` 경로는 프로젝트의 `Packages` 폴더 기준이고, 이 방식은 해당 PC에서만 동작하므로 CI에는 쓰지 않습니다.
 
 ## 자체 테스트
 
