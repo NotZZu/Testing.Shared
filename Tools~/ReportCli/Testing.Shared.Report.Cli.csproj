@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Unity 6 는 C# 9 까지 지원한다. Report 코어가 Unity 에서도 컴파일되도록 같은 버전으로 묶는다. -->
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Testing.Shared.Report.Cli</AssemblyName>
+    <RootNamespace>Testing.Shared.Report.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- net8 런타임이 없는 PC 에서도 더 새 런타임으로 실행되게 한다. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Unity 모듈과 같은 소스를 그대로 컴파일한다(복사본 없음). -->
+    <Compile Include="..\..\Report\**\*.cs" Link="Report\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

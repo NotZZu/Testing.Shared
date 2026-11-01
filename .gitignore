@@ -1,3 +1,7 @@
 _이전본/
 Thumbs.db
 .DS_Store
+
+# Report CLI build output
+bin/
+obj/

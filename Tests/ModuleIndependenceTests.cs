@@ -14,7 +14,7 @@ namespace Testing.Shared.Tests
     [TestFixture]
     public class ModuleIndependenceTests
     {
-        private static readonly string[] Modules = { "Builders", "Asserts", "Fakes", "Traceability" };
+        private static readonly string[] Modules = { "Builders", "Asserts", "Fakes", "Traceability", "Report" };
 
         private static string PackageRoot([CallerFilePath] string thisFile = "")
         {
@@ -43,6 +43,7 @@ namespace Testing.Shared.Tests
         [TestCase("Asserts")]
         [TestCase("Fakes")]
         [TestCase("Traceability")]
+        [TestCase("Report")]
         public void 모듈_asmdef_는_다른_어셈블리를_참조하지_않는다(string module)
         {
             Assert.That(AsmdefReferences(module), Is.Empty);
@@ -52,6 +53,7 @@ namespace Testing.Shared.Tests
         [TestCase("Asserts")]
         [TestCase("Fakes")]
         [TestCase("Traceability")]
+        [TestCase("Report")]
         public void 모듈_소스는_다른_Testing_Shared_모듈을_using_하지_않는다(string module)
         {
             var others = Modules.Where(m => m != module).Select(m => "Testing.Shared." + m).ToList();
@@ -67,6 +69,7 @@ namespace Testing.Shared.Tests
         [TestCase("Asserts")]
         [TestCase("Fakes")]
         [TestCase("Traceability")]
+        [TestCase("Report")]
         public void 모듈_소스는_게임_코드를_참조하지_않는다(string module)
         {
             foreach (var file in SourceFiles(module))
@@ -78,7 +81,7 @@ namespace Testing.Shared.Tests
         }
 
         [Test]
-        public void 네_모듈_asmdef_가_모두_있다()
+        public void 다섯_모듈_asmdef_가_모두_있다()
         {
             foreach (var module in Modules)
                 Assert.That(File.Exists(AsmdefPath(module)), Is.True, module);

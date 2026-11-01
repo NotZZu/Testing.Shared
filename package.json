@@ -1,8 +1,8 @@
 {
   "name": "com.shlee.testing-shared",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Testing.Shared",
-  "description": "Unity Test Framework용 재사용 테스트 하네스. 빌더, Assert 도우미, Fake(가상 시계 포함), 요구사항 추적을 서로 독립된 asmdef 모듈로 제공한다.",
+  "description": "Unity Test Framework용 재사용 테스트 하네스. 빌더, Assert 도우미, Fake(가상 시계 포함), 요구사항 추적, 결과 XML 요약(Report)을 서로 독립된 asmdef 모듈로 제공한다.",
   "unity": "2022.3",
   "dependencies": {
     "com.unity.test-framework": "1.4.0"
