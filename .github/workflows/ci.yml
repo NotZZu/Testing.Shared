@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  checks: write   # 테스트 결과를 체크 항목으로 게시 (없으면 'Resource not accessible by integration' 오류)
 
 env:
   UNITY_VERSION: 6000.3.8f1
