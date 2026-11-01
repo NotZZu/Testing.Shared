@@ -1,0 +1,82 @@
+name: CI
+
+# Testing.Shared 자체 시험(EditMode)을 헤드리스 Unity 로 돌리고, 결과를 Report CLI 로 요약한다.
+# 필요한 시크릿(Settings > Secrets and variables > Actions): UNITY_EMAIL, UNITY_PASSWORD
+# 선택 시크릿: UNITY_LICENSE (계정 방식이 실패할 때 .ulf 내용을 넣는 대체 방법)
+# 자세한 설정은 Documentation~/CI_설정.md 참고.
+
+on:
+  push:
+    branches: [ main, 'feature/**', 'fix/**' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UNITY_VERSION: 6000.3.8f1
+
+jobs:
+  selftest:
+    name: Testing.Shared 자체 시험 (EditMode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # 시크릿 값은 출력하지 않고, 있는지 없는지만 알려 준다.
+      - name: 라이선스 시크릿 확인
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          [ -n "$UNITY_EMAIL" ] && echo "UNITY_EMAIL: 설정됨" || { echo "UNITY_EMAIL: 없음"; missing=1; }
+          [ -n "$UNITY_PASSWORD" ] && echo "UNITY_PASSWORD: 설정됨" || { echo "UNITY_PASSWORD: 없음"; missing=1; }
+          [ -n "$UNITY_LICENSE" ] && echo "UNITY_LICENSE: 설정됨(.ulf 방식도 사용 가능)" || echo "UNITY_LICENSE: 없음(계정 방식만 사용)"
+          if [ -n "$missing" ]; then
+            echo "::error::UNITY_EMAIL, UNITY_PASSWORD 시크릿을 먼저 등록하세요. Documentation~/CI_설정.md 참고."
+            exit 1
+          fi
+
+      # 개인 라이선스를 계정만으로 활성화하려면 test-runner 4.4.0 이상이 필요하다(@v4 는 최신 4.x).
+      - name: EditMode 시험
+        id: tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          packageMode: true
+          unityVersion: ${{ env.UNITY_VERSION }}
+          projectPath: .
+          testMode: EditMode
+          artifactsPath: artifacts
+
+      - name: 결과 파일 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editmode-results
+          path: artifacts
+          if-no-files-found: warn
+
+      - uses: actions/setup-dotnet@v4
+        if: always()
+        with:
+          dotnet-version: 8.0.x
+
+      # 시험이 실패해도(빨간불) 요약은 항상 만든다. 이 단계는 결과를 읽기만 하고 판정은 바꾸지 않는다.
+      - name: 요약 리포트
+        if: always()
+        run: |
+          xml=$(find artifacts -name '*.xml' 2>/dev/null | head -n 1)
+          if [ -z "$xml" ]; then
+            echo "결과 XML 이 없다. 위 '라이선스'/'EditMode 시험' 단계 로그를 확인하세요." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "결과 XML: $xml"
+          dotnet run --project Tools~/ReportCli -c Release -- --xml "$xml" --title "Testing.Shared 자체 시험" --out report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
