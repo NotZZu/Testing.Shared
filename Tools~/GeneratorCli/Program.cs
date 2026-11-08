@@ -14,6 +14,7 @@ namespace Testing.Shared.Generator.Cli
   estimate --models <models.json> --data <입력 폴더> [--reqs 아이디,...] [--profile a,b] [--think 1]
   generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...]
            [--granularity requirement|module|all] [--out out] [--budget-krw 3000] [--retries 2]
+           [--allow-unpriced true]   단가 미등록 API 모델을 감수하고 쓸 때만
 키는 프로필의 apiKeyEnv 에 적힌 환경 변수에서만 읽는다. 파일, 로그, 출력에는 쓰지 않는다.";
 
         private static readonly string[] PilotIds =
@@ -62,6 +63,7 @@ namespace Testing.Shared.Generator.Cli
                         if (o.TryGetValue("out", out var od)) opt.OutDir = od;
                         if (o.TryGetValue("budget-krw", out var b)) opt.BudgetKrw = double.Parse(b, System.Globalization.CultureInfo.InvariantCulture);
                         if (o.TryGetValue("retries", out var r)) opt.MaxRetries = int.Parse(r);
+                        if (o.TryGetValue("allow-unpriced", out var au)) opt.AllowUnpriced = au == "true";
                         return Commands.Generate(cfg, inputs, opt, env);
                     }
 
