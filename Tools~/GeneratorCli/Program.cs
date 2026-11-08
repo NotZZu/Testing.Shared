@@ -14,8 +14,8 @@ namespace Testing.Shared.Generator.Cli
   estimate --models <models.json> --data <입력 폴더> [--reqs 아이디,...] [--profile a,b] [--think 1]
   generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...]
            [--granularity requirement|module|all] [--out out] [--budget-krw 3000] [--retries 2]
-           [--allow-unpriced true]   단가 미등록 API 모델을 감수하고 쓸 때만
-키는 프로필의 apiKeyEnv 에 적힌 환경 변수에서만 읽는다. 파일, 로그, 출력에는 쓰지 않는다.";
+           [--allow-unpriced true]
+키는 프로필의 apiKeyEnv 환경 변수에서만 읽고 파일, 로그, 출력에는 쓰지 않음.";
 
         private static readonly string[] PilotIds =
             { "FR-FRESH-001", "FR-FRESH-002", "FR-COOK-003", "FR-DROP-017", "FR-INT-007", "FR-FRESH-005" };
@@ -29,10 +29,10 @@ namespace Testing.Shared.Generator.Cli
 
                 var cmd = args[0];
                 var o = ParseOptions(args.Skip(1).ToArray());
-                if (!o.TryGetValue("models", out var modelsPath)) { Console.WriteLine("--models 가 필요하다\n" + Usage); return 2; }
+                if (!o.TryGetValue("models", out var modelsPath)) { Console.WriteLine("--models 필요\n" + Usage); return 2; }
 
                 var cfg = ModelConfig.Load(File.ReadAllText(modelsPath, Encoding.UTF8), out var result);
-                if (cfg == null) { Console.WriteLine("models.json 오류:\n" + result.ToFeedback()); return 2; }
+                if (cfg == null) { Console.WriteLine("models.json 오류\n" + result.ToFeedback()); return 2; }
 
                 var env = new CommandEnvironment();
                 var names = o.TryGetValue("profile", out var pn) ? pn.Split(',').ToList() : cfg.Profiles.Select(p => p.Name).ToList();
@@ -49,8 +49,8 @@ namespace Testing.Shared.Generator.Cli
                         var think = o.TryGetValue("think", out var th) ? double.Parse(th, System.Globalization.CultureInfo.InvariantCulture) : 1.0;
                         foreach (var e in Commands.EstimateCosts(cfg, names, inputs, ids, think))
                             Console.WriteLine(e.Profile.PadRight(24) + " 입력 " + e.InputTokens.ToString("N0") + " / 출력 " + e.OutputTokens.ToString("N0")
-                                + " 토큰 → " + (e.PriceKnown ? Commands.Won(e.Krw) : "단가 미설정"));
-                        Console.WriteLine("출력 토큰은 가정치(1단계 800, 2단계 1200, 재시도 1.3배)다. 실제 사용량과 다를 수 있다.");
+                                + " 토큰 → " + (e.PriceKnown ? Commands.Won(e.Krw) : "단가 없음"));
+                        Console.WriteLine("출력 토큰 가정: 1단계 800, 2단계 1200, 재시도 1.3배. 실제 사용량과 다를 수 있음.");
                         return 0;
                     }
 

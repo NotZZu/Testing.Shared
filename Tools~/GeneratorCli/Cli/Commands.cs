@@ -42,7 +42,7 @@ namespace Testing.Shared.Generator.Cli
             foreach (var name in names)
             {
                 var p = cfg.Find(name);
-                if (p == null) { env.Out.WriteLine("[실패] " + name + ": models.json 에 없는 프로필"); failures++; continue; }
+                if (p == null) { env.Out.WriteLine("[실패] " + name + ": models.json에 없는 프로필"); failures++; continue; }
 
                 env.Out.WriteLine("== " + p.Name + " (" + p.Label + ", " + p.Model + ")");
                 string key = "";
@@ -51,7 +51,7 @@ namespace Testing.Shared.Generator.Cli
                     key = env.GetEnv(p.ApiKeyEnv);
                     if (string.IsNullOrEmpty(key))
                     {
-                        env.Out.WriteLine("  [실패] 환경 변수 " + p.ApiKeyEnv + " 가 비어 있다");
+                        env.Out.WriteLine("  [실패] 환경 변수 " + p.ApiKeyEnv + " 비어 있음");
                         failures++;
                         continue;
                     }
@@ -77,9 +77,9 @@ namespace Testing.Shared.Generator.Cli
                         var json = Json.ExtractObject(r.Text);
                         var ok = json != null && json.Replace(" ", "").Contains("\"status\":\"ok\"");
                         var rec = ledger.Records[0];
-                        env.Out.WriteLine("  응답: " + (ok ? "정상" : "JSON 형식이 아님: " + Shorten(r.Text)));
-                        env.Out.WriteLine("  사용량: 입력 " + rec.InputTokens + ", 출력 " + rec.OutputTokens + (rec.TokensEstimated ? " (서버가 알려주지 않아 추정)" : "")
-                            + ", " + rec.Millis + "ms, " + Won(rec.Krw) + (p.PriceKnown ? "" : " (단가 미설정)"));
+                        env.Out.WriteLine("  응답: " + (ok ? "정상" : "JSON 형식 아님: " + Shorten(r.Text)));
+                        env.Out.WriteLine("  사용량: 입력 " + rec.InputTokens + ", 출력 " + rec.OutputTokens + (rec.TokensEstimated ? ", 추정값" : "")
+                            + ", " + rec.Millis + "ms, " + Won(rec.Krw) + (p.PriceKnown ? "" : ", 단가 없음"));
                         if (!ok) failures++;
                     }
                     catch (Exception e) when (e is LlmCallException || e is BudgetExceededException)
@@ -139,12 +139,12 @@ namespace Testing.Shared.Generator.Cli
         public static int Generate(ModelConfig cfg, GenerationInputs inputs, GenerateOptions opt, CommandEnvironment env)
         {
             var p = cfg.Find(opt.ProfileName);
-            if (p == null) { env.Out.WriteLine("프로필을 찾을 수 없다: " + opt.ProfileName); return 2; }
+            if (p == null) { env.Out.WriteLine("프로필 없음: " + opt.ProfileName); return 2; }
 
             if (!p.IsLocal && !p.PriceKnown && !opt.AllowUnpriced)
             {
-                env.Out.WriteLine("단가가 등록되지 않은 모델이라 예산 상한(원)이 듣지 않는다: " + p.Model
-                    + "\nmodels.json 에 price 를 채우거나, 감수하고 쓰려면 --allow-unpriced true 를 준다");
+                env.Out.WriteLine("단가가 등록되지 않은 모델: " + p.Model
+                    + "\n예산 상한이 적용되지 않음. models.json에 price를 채우거나 --allow-unpriced true 지정");
                 return 2;
             }
 
@@ -152,7 +152,7 @@ namespace Testing.Shared.Generator.Cli
             if (!p.IsLocal)
             {
                 key = (env.GetEnv(p.ApiKeyEnv) ?? "").Trim();     // 복사할 때 따라온 공백과 줄바꿈은 버린다
-                if (string.IsNullOrEmpty(key)) { env.Out.WriteLine("환경 변수 " + p.ApiKeyEnv + " 가 비어 있다"); return 2; }
+                if (string.IsNullOrEmpty(key)) { env.Out.WriteLine("환경 변수 " + p.ApiKeyEnv + " 비어 있음"); return 2; }
             }
 
             var items = inputs.Items(opt.Ids);
@@ -201,13 +201,13 @@ namespace Testing.Shared.Generator.Cli
             if (units.Count > 0)
             {
                 var source = NUnitRenderer.RenderFile("GeneratedTests_" + Ident(p.Name), units, inputs.Catalog,
-                    new RenderOptions { ModelTag = p.Name + " (" + p.Model + ")" });
+                    new RenderOptions { ModelTag = p.Name == p.Model ? p.Name : p.Name + ", " + p.Model });
                 File.WriteAllText(Path.Combine(outDir, "GeneratedTests_" + Ident(p.Name) + ".cs"), source, new UTF8Encoding(false));
             }
 
             var md = new StringBuilder();
-            md.Append("# 생성 결과: ").Append(p.Name).Append(" (").Append(p.Label).Append(", ").Append(p.Model).Append(")\n\n");
-            if (stopped != null) md.Append("**중단됨**: ").Append(stopped).Append("\n\n");
+            md.Append("# 생성 결과 ").Append(p.Name).Append("\n\n회사 ").Append(p.Label).Append(", 모델 ").Append(p.Model).Append("\n\n");
+            if (stopped != null) md.Append("중단됨: ").Append(stopped).Append("\n\n");
             md.Append("| 요구사항 | 1단계 | 시도 | 2단계 | 시도 | 근거 불일치 | 없는 이름 |\n|---|---|---|---|---|---|---|\n");
             foreach (var r in batch.Results)
             {
@@ -222,8 +222,8 @@ namespace Testing.Shared.Generator.Cli
             var outTok = ledger.Records.Sum(x => x.OutputTokens);
             md.Append("\n호출 ").Append(ledger.Records.Count).Append("회, 입력 ").Append(inTok.ToString("N0", CultureInfo.InvariantCulture))
               .Append(" 토큰, 출력 ").Append(outTok.ToString("N0", CultureInfo.InvariantCulture)).Append(" 토큰, 비용 ").Append(Won(ledger.SpentKrw))
-              .Append(p.PriceKnown ? "" : " (단가 미설정이라 0원으로 셈)").Append('\n');
-            if (ledger.Records.Any(x => x.TokensEstimated)) md.Append("서버가 사용량을 알려주지 않은 호출은 추정값으로 셌다.\n");
+              .Append(p.PriceKnown ? "" : ", 단가가 없어 0원으로 계산").Append('\n');
+            if (ledger.Records.Any(x => x.TokensEstimated)) md.Append("사용량을 알려주지 않은 호출은 추정값으로 계산함.\n");
 
             File.WriteAllText(Path.Combine(outDir, "summary.md"), md.ToString(), new UTF8Encoding(false));
 
