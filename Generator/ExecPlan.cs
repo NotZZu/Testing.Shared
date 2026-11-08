@@ -1,0 +1,602 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace Testing.Shared.Generator
+{
+    public enum ValueKind { Number, Bool, String, Ref, Vec3, Enum, NameOf }
+
+    /// <summary>계획 안에서 쓰는 값. 숫자, 문자열, 변수 참조, 열거형 같은 한정된 종류만 허용한다.</summary>
+    public sealed class PlanValue
+    {
+        public ValueKind Kind;
+        public double Number;
+        public bool Bool;
+        public string Text;        // String, NameOf
+        public string RefName;     // Ref
+        public string RefMember;   // Ref (선택)
+        public double[] Vec;       // Vec3
+        public string EnumType;    // Enum
+        public string EnumName;    // Enum
+    }
+
+    public sealed class PlanStep
+    {
+        public string Op;
+        public string As;
+        public string Type;
+        public string Target;
+        public string Field;
+        public string Method;
+        public bool Static;
+        public bool Backing;
+        public List<PlanValue> Args = new List<PlanValue>();
+        public List<KeyValuePair<string, PlanValue>> Fields = new List<KeyValuePair<string, PlanValue>>();
+        public PlanValue Value;
+        public string LogPattern;
+        public string LogLevel;
+
+        // expect
+        public string ActualTarget;
+        public string ActualMember;
+        public string Is;
+        public PlanValue Expected;
+        public PlanValue ExpectedMinusValue;
+        public string ExpectedMinusDt;
+        public double? Tolerance;
+        public string Evidence;
+    }
+
+    public sealed class PlanCase
+    {
+        public string Name;
+        public string Pattern;
+        public int DesignIndex = -1;
+        public List<PlanStep> Steps = new List<PlanStep>();
+    }
+
+    /// <summary>2단계 결과: 요구사항 1건의 실행 계획. 템플릿 렌더러가 NUnit 코드로 바꾼다.</summary>
+    public sealed class ExecPlan
+    {
+        public string RequirementId;
+        public List<PlanCase> Cases = new List<PlanCase>();
+    }
+
+    public static class ExecPlanValidator
+    {
+        /// <summary>허용된 동작 어휘. 여기에 없는 op 는 거부한다.</summary>
+        public static readonly string[] Ops = { "create", "setField", "call", "invokePrivate", "measureDt", "expectLog", "expect" };
+
+        public static readonly string[] Patterns = { "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8" };
+
+        public static readonly string[] Comparisons =
+            { "equal", "notEqual", "approx", "greater", "less", "greaterOrEqual", "lessOrEqual", "true", "false", "null", "notNull" };
+
+        private static readonly string[] NeedsExpected =
+            { "equal", "notEqual", "approx", "greater", "less", "greaterOrEqual", "lessOrEqual" };
+
+        private static readonly Regex IdentRe = new Regex("^[a-z][A-Za-z0-9]{0,30}$");
+        private static readonly Regex CaseNameRe = new Regex("^[A-Za-z][A-Za-z0-9_]{2,80}$");
+        private static readonly Regex MemberRe = new Regex("^[A-Za-z_<][A-Za-z0-9_<>]*$");
+
+        private static readonly HashSet<string> Reserved = new HashSet<string>
+        {
+            "abstract","as","base","bool","break","byte","case","catch","char","checked","class","const","continue","decimal","default",
+            "delegate","do","double","else","enum","event","explicit","extern","false","finally","fixed","float","for","foreach","goto",
+            "if","implicit","in","int","interface","internal","is","lock","long","namespace","new","null","object","operator","out",
+            "override","params","private","protected","public","readonly","ref","return","sbyte","sealed","short","sizeof","stackalloc",
+            "static","string","struct","switch","this","throw","true","try","typeof","uint","ulong","unchecked","unsafe","ushort","using",
+            "virtual","void","volatile","while","var"
+        };
+
+        private sealed class Var
+        {
+            public string Kind;       // object | dt | result
+            public string ClassName;  // object 일 때
+        }
+
+        public static ValidationResult Validate(object json, string expectedRequirementId, int designCount,
+            ApiCatalog catalog, string corpus, out ExecPlan plan)
+        {
+            var result = new ValidationResult();
+            var c = new Checker(result);
+            plan = null;
+
+            var root = c.Object(json, "$", new[] { "requirementId", "cases" }, new string[0]);
+            if (root == null) return result;
+
+            var normalizedCorpus = SpecText.Normalize(corpus);
+            var parsed = new ExecPlan { RequirementId = c.String(root, "requirementId", "$") };
+            if (parsed.RequirementId != null && parsed.RequirementId != expectedRequirementId)
+                result.Add("$.requirementId", "요청한 요구사항(" + expectedRequirementId + ")과 다르다: " + parsed.RequirementId);
+
+            var cases = c.Array(root, "cases", "$", 1, 20);
+            if (cases != null)
+            {
+                var names = new HashSet<string>();
+                for (var i = 0; i < cases.Count; i++)
+                {
+                    var path = "cases[" + i + "]";
+                    var pc = ValidateCase(cases[i], path, designCount, catalog, normalizedCorpus, result, c);
+                    if (pc == null) continue;
+
+                    if (pc.Name != null && !names.Add(pc.Name))
+                        result.Add(path + ".name", "시험 이름이 중복된다: " + pc.Name);
+                    parsed.Cases.Add(pc);
+                }
+            }
+
+            if (result.IsValid) plan = parsed;
+            return result;
+        }
+
+        private static PlanCase ValidateCase(object value, string path, int designCount, ApiCatalog catalog,
+            string corpus, ValidationResult result, Checker c)
+        {
+            var o = c.Object(value, path, new[] { "name", "pattern", "steps" }, new[] { "designIndex" });
+            if (o == null) return null;
+
+            var pc = new PlanCase { Name = c.String(o, "name", path), Pattern = c.String(o, "pattern", path) };
+
+            if (pc.Name != null && !CaseNameRe.IsMatch(pc.Name))
+                result.Add(path + ".name", "C# 메서드 이름 형식이 아니다(영문으로 시작, 영문·숫자·밑줄 3~81자): " + pc.Name);
+            if (pc.Pattern != null && Array.IndexOf(Patterns, pc.Pattern) < 0)
+                result.Add(path + ".pattern", "허용값이 아니다(" + string.Join(", ", Patterns) + "): " + pc.Pattern);
+
+            if (o.TryGetValue("designIndex", out var di))
+            {
+                if (di is double d && d == Math.Floor(d) && d >= 0)
+                {
+                    pc.DesignIndex = (int)d;
+                    if (designCount > 0 && pc.DesignIndex >= designCount)
+                        result.Add(path + ".designIndex", "1단계 TC 는 " + designCount + "개인데 " + pc.DesignIndex + " 를 가리킨다");
+                }
+                else result.Add(path + ".designIndex", "0 이상의 정수여야 한다");
+            }
+
+            var steps = c.Array(o, "steps", path, 1, 40);
+            if (steps == null) return pc;
+
+            var vars = new Dictionary<string, Var>();
+            var hasMeasure = false;
+            var expectCount = 0;
+            var counts = new Dictionary<string, int>();
+
+            for (var i = 0; i < steps.Count; i++)
+            {
+                var sp = path + ".steps[" + i + "]";
+                var step = ValidateStep(steps[i], sp, catalog, vars, corpus, hasMeasure, result, c);
+                if (step == null) continue;
+
+                pc.Steps.Add(step);
+                counts[step.Op] = (counts.TryGetValue(step.Op, out var n) ? n : 0) + 1;
+                if (step.Op == "measureDt") hasMeasure = true;
+                if (step.Op == "expect") expectCount++;
+            }
+
+            if (expectCount == 0) result.Add(path + ".steps", "검증(expect)이 하나도 없다");
+
+            string[] needs = null;
+            switch (pc.Pattern)
+            {
+                case "P1": needs = new[] { "call" }; break;
+                case "P2": needs = new[] { "setField" }; break;
+                case "P3": needs = new[] { "invokePrivate" }; break;
+                case "P4": needs = new[] { "measureDt" }; break;
+                case "P7": needs = new[] { "expectLog" }; break;
+            }
+
+            if (needs != null)
+                foreach (var need in needs)
+                    if (!counts.ContainsKey(need))
+                        result.Add(path + ".pattern", pc.Pattern + " 패턴은 '" + need + "' 단계가 필요한데 없다");
+
+            if (pc.Pattern == "P6" && !pc.Steps.Any(s => s.Op == "create" && s.Type == "FakeIntentSource"))
+                result.Add(path + ".pattern", "P6 패턴은 FakeIntentSource 를 만들어야 한다");
+
+            return pc;
+        }
+
+        private static PlanStep ValidateStep(object value, string path, ApiCatalog catalog, Dictionary<string, Var> vars,
+            string corpus, bool hasMeasure, ValidationResult result, Checker c)
+        {
+            var obj = value as Dictionary<string, object>;
+            if (obj == null)
+            {
+                result.Add(path, "객체여야 하는데 " + JsonRead.TypeName(value) + " 이다");
+                return null;
+            }
+
+            if (!obj.TryGetValue("op", out var opValue) || !(opValue is string op))
+            {
+                result.Add(path + ".op", "op 문자열이 필요하다");
+                return null;
+            }
+
+            if (Array.IndexOf(Ops, op) < 0)
+            {
+                result.Add(path + ".op", "허용되지 않는 동작이다: " + op + " (허용: " + string.Join(", ", Ops) + ")");
+                return null;
+            }
+
+            var step = new PlanStep { Op = op };
+            switch (op)
+            {
+                case "create": return ValidateCreate(obj, path, catalog, vars, step, result, c);
+                case "setField": return ValidateSetField(obj, path, catalog, vars, step, result, c);
+                case "call": return ValidateCall(obj, path, catalog, vars, step, result, c);
+                case "invokePrivate": return ValidateInvokePrivate(obj, path, catalog, vars, hasMeasure, step, result, c);
+                case "measureDt":
+                    if (c.Object(obj, path, new[] { "op", "as" }, new string[0]) == null) return null;
+                    step.As = c.String(obj, "as", path);
+                    Define(vars, step.As, new Var { Kind = "dt" }, path + ".as", result);
+                    return step;
+                case "expectLog":
+                    if (c.Object(obj, path, new[] { "op", "pattern" }, new[] { "level" }) == null) return null;
+                    step.LogPattern = c.String(obj, "pattern", path);
+                    step.LogLevel = obj.ContainsKey("level") ? c.String(obj, "level", path) : "Error";
+                    if (step.LogLevel != null && step.LogLevel != "Error" && step.LogLevel != "Warning" && step.LogLevel != "Log")
+                        result.Add(path + ".level", "Error, Warning, Log 중 하나여야 한다");
+                    return step;
+                default: return ValidateExpect(obj, path, catalog, vars, corpus, step, result, c);
+            }
+        }
+
+        private static PlanStep ValidateCreate(Dictionary<string, object> obj, string path, ApiCatalog catalog,
+            Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (c.Object(obj, path, new[] { "op", "as", "type" }, new[] { "fields" }) == null) return null;
+            step.As = c.String(obj, "as", path);
+            step.Type = c.String(obj, "type", path);
+
+            var cls = catalog.Get(step.Type);
+            if (step.Type != null)
+            {
+                if (cls == null) result.Add(path + ".type", "카탈로그에 없는 클래스다: " + step.Type);
+                else if (!cls.IsCreatable) result.Add(path + ".type", step.Type + " 는 직접 만들 수 없는 종류(" + cls.Kind + ")다. 구체 클래스를 쓴다");
+            }
+
+            if (obj.TryGetValue("fields", out var fv))
+            {
+                var fo = fv as Dictionary<string, object>;
+                if (fo == null) result.Add(path + ".fields", "객체여야 한다");
+                else
+                {
+                    foreach (var kv in fo)
+                    {
+                        var fp = path + ".fields." + kv.Key;
+                        var member = cls != null ? catalog.FindMember(step.Type, kv.Key) : null;
+                        if (cls != null && (member == null || !member.IsPublic || member.MemberKind == "method"))
+                            result.Add(fp, step.Type + " 의 공개 필드·프로퍼티 목록에 없다");
+                        var v = ParseValue(kv.Value, fp, vars, catalog, result);
+                        if (v != null) step.Fields.Add(new KeyValuePair<string, PlanValue>(kv.Key, v));
+                    }
+                }
+            }
+
+            Define(vars, step.As, new Var { Kind = "object", ClassName = step.Type }, path + ".as", result);
+            return step;
+        }
+
+        private static PlanStep ValidateSetField(Dictionary<string, object> obj, string path, ApiCatalog catalog,
+            Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (c.Object(obj, path, new[] { "op", "target", "field", "value" }, new[] { "backing" }) == null) return null;
+            step.Target = c.String(obj, "target", path);
+            step.Field = c.String(obj, "field", path);
+            if (obj.TryGetValue("backing", out var b) && b is bool bb) step.Backing = bb;
+
+            var v = RequireObject(vars, step.Target, path + ".target", result);
+            if (v != null && step.Field != null && catalog.FindInjectField(v.ClassName, step.Field) == null)
+                result.Add(path + ".field", v.ClassName + " 의 주입 가능 필드 목록에 없다: " + step.Field);
+
+            step.Value = ParseValue(obj["value"], path + ".value", vars, catalog, result);
+            return step;
+        }
+
+        private static PlanStep ValidateCall(Dictionary<string, object> obj, string path, ApiCatalog catalog,
+            Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (c.Object(obj, path, new[] { "op", "method" }, new[] { "target", "args", "as", "static", "type" }) == null) return null;
+            step.Method = c.String(obj, "method", path);
+            step.Static = obj.TryGetValue("static", out var sv) && sv is bool sb && sb;
+
+            string className;
+            if (step.Static)
+            {
+                step.Type = obj.ContainsKey("type") ? c.String(obj, "type", path) : null;
+                if (step.Type == null) result.Add(path + ".type", "static 호출에는 type 이 필요하다");
+                if (obj.ContainsKey("target")) result.Add(path + ".target", "static 호출에는 target 을 쓰지 않는다");
+                className = step.Type;
+                if (className != null && !catalog.Has(className)) result.Add(path + ".type", "카탈로그에 없는 클래스다: " + className);
+            }
+            else
+            {
+                step.Target = obj.ContainsKey("target") ? c.String(obj, "target", path) : null;
+                if (step.Target == null) result.Add(path + ".target", "target 이 필요하다");
+                var v = step.Target != null ? RequireObject(vars, step.Target, path + ".target", result) : null;
+                className = v?.ClassName;
+            }
+
+            if (className != null && catalog.Has(className) && step.Method != null)
+            {
+                var m = catalog.FindMember(className, step.Method);
+                if (m == null || m.MemberKind != "method")
+                    result.Add(path + ".method", className + " 에 그런 메서드가 카탈로그에 없다: " + step.Method);
+                else if (!m.IsPublic)
+                    result.Add(path + ".method", step.Method + " 는 공개 메서드가 아니다. invokePrivate 를 쓴다");
+                else if (m.IsStatic != step.Static)
+                    result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
+            }
+
+            ParseArgs(obj, path, vars, catalog, step, result, c);
+            DefineResult(obj, step, vars, path, result, c);
+            return step;
+        }
+
+        private static PlanStep ValidateInvokePrivate(Dictionary<string, object> obj, string path, ApiCatalog catalog,
+            Dictionary<string, Var> vars, bool hasMeasure, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (c.Object(obj, path, new[] { "op", "method" }, new[] { "target", "args", "as", "static", "type" }) == null) return null;
+            step.Method = c.String(obj, "method", path);
+            step.Static = obj.TryGetValue("static", out var sv) && sv is bool sb && sb;
+
+            string className;
+            if (step.Static)
+            {
+                step.Type = obj.ContainsKey("type") ? c.String(obj, "type", path) : null;
+                if (step.Type == null) result.Add(path + ".type", "static 호출에는 type 이 필요하다");
+                if (obj.ContainsKey("target")) result.Add(path + ".target", "static 호출에는 target 을 쓰지 않는다");
+                className = step.Type;
+                if (className != null && !catalog.Has(className)) result.Add(path + ".type", "카탈로그에 없는 클래스다: " + className);
+            }
+            else
+            {
+                step.Target = obj.ContainsKey("target") ? c.String(obj, "target", path) : null;
+                if (step.Target == null) result.Add(path + ".target", "target 이 필요하다");
+                var v = step.Target != null ? RequireObject(vars, step.Target, path + ".target", result) : null;
+                className = v?.ClassName;
+            }
+
+            if (className != null && catalog.Has(className) && step.Method != null)
+            {
+                var m = catalog.FindMember(className, step.Method);
+                if (m == null || m.MemberKind != "method")
+                    result.Add(path + ".method", className + " 에 그런 메서드가 카탈로그에 없다: " + step.Method);
+                else
+                {
+                    if (m.IsPublic) result.Add(path + ".method", step.Method + " 는 공개 메서드다. call 을 쓴다");
+                    if (m.IsStatic != step.Static) result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
+                    if (m.ReadsDeltaTime && !hasMeasure)
+                        result.Add(path, step.Method + " 는 Time.deltaTime 을 읽는다. 호출 전에 measureDt 단계가 있어야 한다");
+                }
+            }
+
+            ParseArgs(obj, path, vars, catalog, step, result, c);
+            DefineResult(obj, step, vars, path, result, c);
+            return step;
+        }
+
+        private static PlanStep ValidateExpect(Dictionary<string, object> obj, string path, ApiCatalog catalog,
+            Dictionary<string, Var> vars, string corpus, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (c.Object(obj, path, new[] { "op", "actual", "is", "evidence" }, new[] { "expected", "expectedMinus", "tolerance" }) == null) return null;
+
+            var actual = c.Object(obj["actual"], path + ".actual", new[] { "target" }, new[] { "member" });
+            if (actual != null)
+            {
+                step.ActualTarget = c.String(actual, "target", path + ".actual");
+                step.ActualMember = actual.ContainsKey("member") ? c.String(actual, "member", path + ".actual") : null;
+                if (step.ActualTarget != null)
+                {
+                    if (!vars.TryGetValue(step.ActualTarget, out var v))
+                        result.Add(path + ".actual.target", "정의되지 않은 변수다: " + step.ActualTarget);
+                    else if (step.ActualMember != null)
+                    {
+                        if (v.Kind != "object" || !catalog.Has(v.ClassName))
+                            result.Add(path + ".actual.member", "이 변수에는 멤버를 읽을 수 없다(" + v.Kind + ")");
+                        else
+                        {
+                            var m = catalog.FindMember(v.ClassName, step.ActualMember);
+                            if (m == null) result.Add(path + ".actual.member", v.ClassName + " 에 그런 멤버가 카탈로그에 없다: " + step.ActualMember);
+                            else if (m.MemberKind == "method") result.Add(path + ".actual.member", "메서드는 읽을 수 없다. 프로퍼티·필드만 가능하다: " + step.ActualMember);
+                            else if (!m.IsPublic) result.Add(path + ".actual.member", "공개 멤버가 아니라 읽을 수 없다: " + step.ActualMember);
+                        }
+                    }
+                }
+            }
+
+            step.Is = c.String(obj, "is", path);
+            if (step.Is != null && Array.IndexOf(Comparisons, step.Is) < 0)
+                result.Add(path + ".is", "허용값이 아니다(" + string.Join(", ", Comparisons) + "): " + step.Is);
+
+            var hasExpected = obj.ContainsKey("expected");
+            var hasMinus = obj.ContainsKey("expectedMinus");
+            if (step.Is != null && Array.IndexOf(NeedsExpected, step.Is) >= 0)
+            {
+                if (hasExpected == hasMinus)
+                    result.Add(path, step.Is + " 에는 expected 와 expectedMinus 중 정확히 하나가 필요하다");
+            }
+            else if (step.Is != null && (hasExpected || hasMinus))
+            {
+                result.Add(path, step.Is + " 에는 expected 를 쓰지 않는다");
+            }
+
+            if (hasExpected) step.Expected = ParseValue(obj["expected"], path + ".expected", vars, catalog, result);
+
+            if (hasMinus)
+            {
+                var mo = c.Object(obj["expectedMinus"], path + ".expectedMinus", new[] { "value", "dt" }, new string[0]);
+                if (mo != null)
+                {
+                    step.ExpectedMinusValue = ParseValue(mo["value"], path + ".expectedMinus.value", vars, catalog, result);
+                    step.ExpectedMinusDt = c.String(mo, "dt", path + ".expectedMinus");
+                    if (step.ExpectedMinusDt != null && (!vars.TryGetValue(step.ExpectedMinusDt, out var dv) || dv.Kind != "dt"))
+                        result.Add(path + ".expectedMinus.dt", "measureDt 로 만든 변수여야 한다: " + step.ExpectedMinusDt);
+                }
+
+                if (step.Is != "approx" && step.Is != "equal")
+                    result.Add(path + ".expectedMinus", "equal 또는 approx 에서만 쓸 수 있다");
+            }
+
+            if (obj.TryGetValue("tolerance", out var tv))
+            {
+                if (step.Is != "approx") result.Add(path + ".tolerance", "approx 에서만 쓸 수 있다");
+                if (tv is double t && t >= 0) step.Tolerance = t;
+                else result.Add(path + ".tolerance", "0 이상의 숫자여야 한다");
+            }
+
+            step.Evidence = c.String(obj, "evidence", path, 3);
+            if (step.Evidence != null && !SpecText.ContainsQuote(corpus, step.Evidence))
+                result.Add(path + ".evidence", "명세 본문에 없는 문구다. 제공한 명세에서 글자 그대로 인용해야 한다: \"" + TcDesignValidator.Shorten(step.Evidence) + "\"");
+
+            return step;
+        }
+
+        // ---------------------------------------------------------------- 공통
+
+        private static Var RequireObject(Dictionary<string, Var> vars, string name, string path, ValidationResult result)
+        {
+            if (name == null) return null;
+            if (!vars.TryGetValue(name, out var v))
+            {
+                result.Add(path, "정의되지 않은 변수다: " + name);
+                return null;
+            }
+
+            if (v.Kind != "object" || v.ClassName == null)
+            {
+                result.Add(path, "객체 변수가 아니다(" + v.Kind + "): " + name);
+                return null;
+            }
+
+            return v;
+        }
+
+        private static void ParseArgs(Dictionary<string, object> obj, string path, Dictionary<string, Var> vars,
+            ApiCatalog catalog, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (!obj.ContainsKey("args")) return;
+            var args = c.Array(obj, "args", path, 0, 6);
+            if (args == null) return;
+
+            for (var i = 0; i < args.Count; i++)
+            {
+                var v = ParseValue(args[i], path + ".args[" + i + "]", vars, catalog, result);
+                if (v != null) step.Args.Add(v);
+            }
+        }
+
+        private static void DefineResult(Dictionary<string, object> obj, PlanStep step, Dictionary<string, Var> vars,
+            string path, ValidationResult result, Checker c)
+        {
+            if (!obj.ContainsKey("as")) return;
+            step.As = c.String(obj, "as", path);
+            Define(vars, step.As, new Var { Kind = "result" }, path + ".as", result);
+        }
+
+        private static void Define(Dictionary<string, Var> vars, string name, Var v, string path, ValidationResult result)
+        {
+            if (name == null) return;
+            if (!IdentRe.IsMatch(name))
+            {
+                result.Add(path, "변수 이름 형식이 아니다(소문자로 시작, 영문·숫자 31자 이하): " + name);
+                return;
+            }
+
+            if (Reserved.Contains(name))
+            {
+                result.Add(path, "C# 예약어는 변수 이름으로 쓸 수 없다: " + name);
+                return;
+            }
+
+            if (vars.ContainsKey(name))
+            {
+                result.Add(path, "같은 이름의 변수가 이미 있다: " + name);
+                return;
+            }
+
+            vars[name] = v;
+        }
+
+        private static PlanValue ParseValue(object value, string path, Dictionary<string, Var> vars, ApiCatalog catalog,
+            ValidationResult result)
+        {
+            if (value is double d) return new PlanValue { Kind = ValueKind.Number, Number = d };
+            if (value is bool b) return new PlanValue { Kind = ValueKind.Bool, Bool = b };
+            if (value is string s) return new PlanValue { Kind = ValueKind.String, Text = s };
+
+            var o = value as Dictionary<string, object>;
+            if (o == null)
+            {
+                result.Add(path, "값은 숫자, 문자열, 불리언 또는 {ref}/{vec3}/{enum,name}/{nameof} 객체여야 한다(" + JsonRead.TypeName(value) + ")");
+                return null;
+            }
+
+            var c = new Checker(result);
+            if (o.ContainsKey("ref"))
+            {
+                if (c.Object(o, path, new[] { "ref" }, new[] { "member" }) == null) return null;
+                var name = c.String(o, "ref", path);
+                var pv = new PlanValue { Kind = ValueKind.Ref, RefName = name };
+                if (o.ContainsKey("member"))
+                {
+                    pv.RefMember = c.String(o, "member", path);
+                    if (pv.RefMember != null && !MemberRe.IsMatch(pv.RefMember)) result.Add(path + ".member", "멤버 이름 형식이 아니다");
+                }
+
+                if (name != null)
+                {
+                    if (!vars.TryGetValue(name, out var v)) result.Add(path + ".ref", "정의되지 않은 변수다: " + name);
+                    else if (pv.RefMember != null)
+                    {
+                        if (v.Kind != "object" || !catalog.Has(v.ClassName)) result.Add(path + ".member", "이 변수에는 멤버를 읽을 수 없다(" + v.Kind + ")");
+                        else
+                        {
+                            var m = catalog.FindMember(v.ClassName, pv.RefMember);
+                            if (m == null || m.MemberKind == "method" || !m.IsPublic)
+                                result.Add(path + ".member", v.ClassName + " 의 공개 프로퍼티·필드 목록에 없다: " + pv.RefMember);
+                        }
+                    }
+                }
+
+                return pv;
+            }
+
+            if (o.ContainsKey("vec3"))
+            {
+                if (c.Object(o, path, new[] { "vec3" }, new string[0]) == null) return null;
+                var list = o["vec3"] as List<object>;
+                if (list == null || list.Count != 3 || !list.All(x => x is double))
+                {
+                    result.Add(path + ".vec3", "숫자 3개의 배열이어야 한다");
+                    return null;
+                }
+
+                return new PlanValue { Kind = ValueKind.Vec3, Vec = list.Cast<double>().ToArray() };
+            }
+
+            if (o.ContainsKey("enum"))
+            {
+                if (c.Object(o, path, new[] { "enum", "name" }, new string[0]) == null) return null;
+                var et = c.String(o, "enum", path);
+                var en = c.String(o, "name", path);
+                if (et != null && !MemberRe.IsMatch(et)) result.Add(path + ".enum", "형식 이름이 아니다");
+                if (en != null && !MemberRe.IsMatch(en)) result.Add(path + ".name", "열거형 값 이름이 아니다");
+                return new PlanValue { Kind = ValueKind.Enum, EnumType = et, EnumName = en };
+            }
+
+            if (o.ContainsKey("nameof"))
+            {
+                if (c.Object(o, path, new[] { "nameof" }, new string[0]) == null) return null;
+                var t = c.String(o, "nameof", path);
+                if (t != null && !MemberRe.IsMatch(t)) result.Add(path + ".nameof", "이름 형식이 아니다");
+                return new PlanValue { Kind = ValueKind.NameOf, Text = t };
+            }
+
+            result.Add(path, "알 수 없는 값 객체다. {ref}, {vec3}, {enum,name}, {nameof} 중 하나여야 한다");
+            return null;
+        }
+    }
+}

@@ -1,0 +1,20 @@
+{
+  "requirementId": "FR-FRESH-002",
+  "testCases": [
+    {
+      "title": "남은 시간이 0에 도달하면 재료가 제거된다",
+      "technique": "경계값 분석",
+      "priority": "High",
+      "precondition": "바닥에 놓인 재료의 남은 시간이 0 직전이다",
+      "steps": [
+        "남은 시간을 0 직전으로 맞춘다",
+        "한 프레임 진행한다"
+      ],
+      "testData": "남은 시간 0.0001초",
+      "expected": "남은 시간이 0이 되고 재료가 제거된다",
+      "evidence": {
+        "quote": "재료가 씬에서 제거됨"
+      }
+    }
+  ]
+}

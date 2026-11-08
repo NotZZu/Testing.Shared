@@ -1,0 +1,19 @@
+{
+  "requirementId": "FR-DROP-017",
+  "testCases": [
+    {
+      "title": "높이 차이는 거리 계산에서 0.45배로 센다",
+      "technique": "동등 분할",
+      "priority": "Medium",
+      "precondition": "두 지점의 수평 위치는 같고 높이만 다르다",
+      "steps": [
+        "높이만 1 다른 두 지점의 가중 거리를 구한다"
+      ],
+      "testData": "(0,0,0)과 (0,1,0)",
+      "expected": "거리가 0.45다",
+      "evidence": {
+        "quote": "거리 계산에서 높이 차이를 0.45배로 셈"
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "requirementId": "FR-COOK-003",
+  "cases": [
+    {
+      "name": "Chop_Progress_AccumulatesByDeltaOverDuration",
+      "pattern": "P1",
+      "designIndex": 0,
+      "steps": [
+        {
+          "op": "create",
+          "as": "def",
+          "type": "IngredientDefinition",
+          "fields": {
+            "Choppable": true,
+            "ChopSeconds": 2.5
+          }
+        },
+        {
+          "op": "create",
+          "as": "item",
+          "type": "IngredientItem"
+        },
+        {
+          "op": "call",
+          "target": "item",
+          "method": "Initialize",
+          "args": [
+            {
+              "ref": "def"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "as": "board",
+          "type": "CuttingStation"
+        },
+        {
+          "op": "call",
+          "target": "board",
+          "method": "TryPlace",
+          "args": [
+            {
+              "ref": "item"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "board",
+          "method": "OnWorkHeld",
+          "args": [
+            0.5
+          ]
+        },
+        {
+          "op": "expect",
+          "actual": {
+            "target": "board",
+            "member": "Progress01"
+          },
+          "is": "approx",
+          "expected": 0.2,
+          "tolerance": 0.0001,
+          "evidence": "진행도가 Δt / 손질시간 만큼 누적"
+        }
+      ]
+    }
+  ]
+}

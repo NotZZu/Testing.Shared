@@ -1,0 +1,35 @@
+{
+  "requirementId": "FR-FRESH-001",
+  "testCases": [
+    {
+      "title": "바닥에 놓인 재료의 남은 시간이 흐른 시간만큼 줄어든다",
+      "technique": "명세 기반",
+      "priority": "High",
+      "precondition": "재료가 바닥에 놓여 있다(손과 설비에 속하지 않음)",
+      "steps": [
+        "재료를 만들어 초기화한다",
+        "한 프레임 진행한다"
+      ],
+      "testData": "바닥 신선도 20초",
+      "expected": "남은 시간이 20초에서 흐른 시간만큼 줄어든다",
+      "evidence": {
+        "quote": "매 프레임 남은 시간 감소"
+      }
+    },
+    {
+      "title": "설비 위에 놓인 재료는 남은 시간이 줄지 않는다",
+      "technique": "상태 전이",
+      "priority": "Medium",
+      "precondition": "재료가 조리대에 놓여 있다",
+      "steps": [
+        "재료를 조리대에 올린다",
+        "한 프레임 진행한다"
+      ],
+      "testData": "바닥 신선도 20초",
+      "expected": "남은 시간이 그대로다",
+      "evidence": {
+        "quote": "바닥에 놓임"
+      }
+    }
+  ]
+}

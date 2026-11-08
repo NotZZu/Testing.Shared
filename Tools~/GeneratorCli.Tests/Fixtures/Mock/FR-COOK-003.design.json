@@ -1,0 +1,20 @@
+{
+  "requirementId": "FR-COOK-003",
+  "testCases": [
+    {
+      "title": "작업을 유지하면 진행도가 경과 시간 / 손질 시간만큼 쌓인다",
+      "technique": "동등 분할",
+      "priority": "High",
+      "precondition": "도마에 손질 가능한 재료가 놓여 있다",
+      "steps": [
+        "도마에 재료를 올린다",
+        "작업 유지를 0.5초 전달한다"
+      ],
+      "testData": "손질 시간 2.5초, 경과 0.5초",
+      "expected": "진행도가 0.2가 된다",
+      "evidence": {
+        "quote": "진행도가 Δt / 손질시간 만큼 누적"
+      }
+    }
+  ]
+}

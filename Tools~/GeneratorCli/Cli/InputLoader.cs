@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Testing.Shared.Generator.Cli
+{
+    /// <summary>게임 쪽 입력 파일(requirements, context_sections, seams, api_catalog)에서 생성 대상을 만든다.</summary>
+    public sealed class GenerationInputs
+    {
+        public ApiCatalog Catalog;
+        public Dictionary<string, Dictionary<string, object>> Requirements = new Dictionary<string, Dictionary<string, object>>();
+        public Dictionary<string, Dictionary<string, object>> Seams = new Dictionary<string, Dictionary<string, object>>();
+        public string SpecContext;
+        public List<string> AllIds = new List<string>();
+
+        public static GenerationInputs Load(string dir)
+        {
+            var g = new GenerationInputs();
+            g.Catalog = ApiCatalog.FromJson(Json.Parse(Read(dir, "api_catalog.json")));
+
+            var req = (Dictionary<string, object>)Json.Parse(Read(dir, "requirements.json"));
+            foreach (Dictionary<string, object> r in (List<object>)req["requirements"])
+            {
+                var id = (string)r["id"];
+                g.Requirements[id] = r;
+                g.AllIds.Add(id);
+            }
+
+            var seams = (Dictionary<string, object>)Json.Parse(Read(dir, "seams.json"));
+            foreach (Dictionary<string, object> s in (List<object>)seams["items"]) g.Seams[(string)s["id"]] = s;
+
+            var sections = (Dictionary<string, object>)((Dictionary<string, object>)Json.Parse(Read(dir, "context_sections.json")))["sections"];
+            g.SpecContext = string.Join("\n\n", sections.Select(kv => kv.Key + "\n" + kv.Value));
+            return g;
+        }
+
+        private static string Read(string dir, string name) => File.ReadAllText(Path.Combine(dir, name), Encoding.UTF8);
+
+        // 클래스를 시험하려면 함께 만들어야 하는 보조 클래스
+        private static readonly Dictionary<string, string[]> Support = new Dictionary<string, string[]>
+        {
+            { "IngredientItem", new[] { "IngredientDefinition" } },
+            { "CuttingStation", new[] { "IngredientItem", "IngredientDefinition" } },
+            { "StoveStation", new[] { "IngredientItem", "IngredientDefinition" } },
+            { "TrashStation", new[] { "IngredientItem", "IngredientDefinition" } },
+            { "PlateDispenser", new[] { "IngredientItem", "IngredientDefinition" } },
+            { "PlayerInteraction", new[] { "PlayerHands", "IngredientItem", "IngredientDefinition" } },
+            { "PlayerDropThrow", new[] { "PlayerHands", "IngredientItem", "IngredientDefinition" } },
+        };
+
+        public List<BatchItem> Items(IEnumerable<string> ids)
+        {
+            var items = new List<BatchItem>();
+            foreach (var id in ids)
+            {
+                if (!Requirements.TryGetValue(id, out var row)) throw new ArgumentException("요구사항을 찾을 수 없다: " + id);
+                var module = Col(row, "module");
+
+                var input = new RequirementInput
+                {
+                    Id = id,
+                    RowText = id + " " + Col(row, "name") + "\n사전조건: " + Col(row, "precondition") + "\n입력: " + Col(row, "input")
+                              + "\n처리: " + Col(row, "process") + "\n기대 결과: " + Col(row, "expected"),
+                    SpecContext = SpecContext,
+                };
+                foreach (var otherId in AllIds)
+                    if (otherId != id && Col(Requirements[otherId], "module") == module)
+                        input.Siblings.Add(otherId + " " + Col(Requirements[otherId], "name"));
+
+                var cls = Seams.TryGetValue(id, out var seam) ? Col(seam, "class") : "";
+                var targets = TargetClasses(seam);
+                // C 분류와, Core 카탈로그가 아직 없는 기존 시험 대상은 TC 설계만 만든다.
+                var designOnly = cls == "C" || cls == "EXISTING" || targets.Count == 0;
+
+                items.Add(new BatchItem { Requirement = input, Module = module, TargetClasses = designOnly ? null : targets, DesignOnly = designOnly });
+            }
+            return items;
+        }
+
+        private List<string> TargetClasses(Dictionary<string, object> seam)
+        {
+            var result = new List<string>();
+            if (seam == null || !(seam.TryGetValue("targets", out var t) && t is List<object> list)) return result;
+
+            foreach (var entry in list)
+                foreach (Match m in Regex.Matches((string)entry, @"\b([A-Z][A-Za-z0-9]*)\."))
+                    Add(result, m.Groups[1].Value);
+
+            foreach (var c in result.ToList())
+                if (Support.TryGetValue(c, out var extra))
+                    foreach (var e in extra) Add(result, e);
+
+            return result;
+        }
+
+        private void Add(List<string> list, string name)
+        {
+            if (Catalog.Has(name) && !list.Contains(name)) list.Add(name);
+        }
+
+        private static string Col(Dictionary<string, object> row, string key) => row.TryGetValue(key, out var v) && v != null ? v.ToString() : "";
+    }
+}

@@ -5,3 +5,6 @@ Thumbs.db
 # Report CLI build output
 bin/
 obj/
+
+# Generator 시험 프로젝트가 쓰는 로컬 DLL
+Tools~/GeneratorCli.Tests/lib/

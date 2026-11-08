@@ -1,0 +1,20 @@
+{
+  "requirementId": "FR-INT-007",
+  "testCases": [
+    {
+      "title": "물건을 든 채로 바닥 물건을 주울 수 없다",
+      "technique": "상태 전이",
+      "priority": "High",
+      "precondition": "물건 소지 중이고 앞에 바닥 물건이 있다",
+      "steps": [
+        "손에 물건 A 를 든다",
+        "바닥 물건 B 를 대상으로 상호작용한다"
+      ],
+      "testData": "물건 A, 바닥 물건 B",
+      "expected": "손의 물건은 A 그대로다",
+      "evidence": {
+        "quote": "두 번째 물건을 들 수 없음"
+      }
+    }
+  ]
+}

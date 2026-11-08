@@ -1,0 +1,100 @@
+{
+  "requirementId": "FR-INT-007",
+  "cases": [
+    {
+      "name": "Interact_WhileHolding_DoesNotPickSecondItem",
+      "pattern": "P3",
+      "designIndex": 0,
+      "steps": [
+        {
+          "op": "create",
+          "as": "def",
+          "type": "IngredientDefinition"
+        },
+        {
+          "op": "create",
+          "as": "held",
+          "type": "IngredientItem"
+        },
+        {
+          "op": "call",
+          "target": "held",
+          "method": "Initialize",
+          "args": [
+            {
+              "ref": "def"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "as": "loose",
+          "type": "IngredientItem"
+        },
+        {
+          "op": "call",
+          "target": "loose",
+          "method": "Initialize",
+          "args": [
+            {
+              "ref": "def"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "as": "hands",
+          "type": "PlayerHands"
+        },
+        {
+          "op": "call",
+          "target": "hands",
+          "method": "Hold",
+          "args": [
+            {
+              "ref": "held"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "as": "player",
+          "type": "PlayerInteraction"
+        },
+        {
+          "op": "setField",
+          "target": "player",
+          "field": "_hands",
+          "value": {
+            "ref": "hands"
+          }
+        },
+        {
+          "op": "setField",
+          "target": "player",
+          "field": "_focusedLooseItem",
+          "value": {
+            "ref": "loose"
+          }
+        },
+        {
+          "op": "invokePrivate",
+          "target": "player",
+          "method": "HandleInteract"
+        },
+        {
+          "op": "expect",
+          "actual": {
+            "target": "hands",
+            "member": "Held"
+          },
+          "is": "equal",
+          "expected": {
+            "ref": "held"
+          },
+          "evidence": "두 번째 물건을 들 수 없음"
+        }
+      ]
+    }
+  ]
+}
