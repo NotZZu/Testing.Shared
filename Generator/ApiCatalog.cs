@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace Testing.Shared.Generator
+{
+    public sealed class CatalogMember
+    {
+        public string Name;
+        public List<string> Names = new List<string>();
+        public string MemberKind;      // method | property | field
+        public string Signature;
+        public string Visibility;      // public | private | protected (static 은 IsStatic)
+        public bool IsStatic;
+        public bool ReadsDeltaTime;
+        public bool UsesPhysicsQuery;
+        public string Note;
+
+        public bool IsPublic => Visibility != null && Visibility.StartsWith("public", StringComparison.Ordinal);
+    }
+
+    public sealed class CatalogField
+    {
+        public string Field;
+        public List<string> Names = new List<string>();
+        public string Type;
+        public string Note;
+    }
+
+    public sealed class CatalogClass
+    {
+        public string Name;
+        public string Namespace;
+        public string Kind;            // component | scriptable | abstract | interface
+        public string BaseClass;
+        public string Create;
+        public List<CatalogMember> Members = new List<CatalogMember>();
+        public List<CatalogField> Inject = new List<CatalogField>();
+        public List<string> Risks = new List<string>();
+
+        /// <summary>시험 코드에서 직접 만들 수 있는 종류인가.</summary>
+        public bool IsCreatable => Kind == "component" || Kind == "scriptable";
+    }
+
+    /// <summary>
+    /// 게임 코드의 호출 가능 목록(api_catalog.json).
+    /// LLM 에게는 이 목록만 알려 주고, 검증기는 여기에 없는 이름을 쓴 계획을 거부한다.
+    /// </summary>
+    public sealed class ApiCatalog
+    {
+        private readonly Dictionary<string, CatalogClass> _classes = new Dictionary<string, CatalogClass>();
+
+        public IEnumerable<CatalogClass> Classes => _classes.Values;
+
+        public static ApiCatalog FromJson(object parsed)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || !(root.TryGetValue("classes", out var list)) || !(list is List<object> classes))
+                throw new ArgumentException("카탈로그 JSON 에 classes 배열이 없다");
+
+            var catalog = new ApiCatalog();
+            foreach (var item in classes)
+            {
+                var o = (Dictionary<string, object>)item;
+                var c = new CatalogClass
+                {
+                    Name = Str(o, "class"),
+                    Namespace = Str(o, "namespace"),
+                    Kind = Str(o, "kind") ?? "component",
+                    BaseClass = Str(o, "baseClass"),
+                    Create = Str(o, "create"),
+                };
+
+                if (o.TryGetValue("members", out var ms) && ms is List<object> memberList)
+                {
+                    foreach (var mo in memberList.Cast<Dictionary<string, object>>())
+                    {
+                        var sig = Str(mo, "signature") ?? "";
+                        var vis = Str(mo, "visibility") ?? "public";
+                        var member = new CatalogMember
+                        {
+                            Name = Str(mo, "name"),
+                            MemberKind = Str(mo, "memberKind") ?? "method",
+                            Signature = sig,
+                            Visibility = vis,
+                            IsStatic = vis.Contains("static") || sig.StartsWith("static", StringComparison.Ordinal),
+                            ReadsDeltaTime = Bool(mo, "readsTimeDeltaTime"),
+                            UsesPhysicsQuery = Bool(mo, "usesPhysicsQuery"),
+                            Note = Str(mo, "note"),
+                        };
+                        member.Names.AddRange(Names(mo, member.Name));
+                        c.Members.Add(member);
+                    }
+                }
+
+                if (o.TryGetValue("inject", out var inj) && inj is List<object> injectList)
+                {
+                    foreach (var io in injectList.Cast<Dictionary<string, object>>())
+                    {
+                        var field = new CatalogField { Field = Str(io, "field"), Type = Str(io, "type"), Note = Str(io, "note") };
+                        field.Names.AddRange(Names(io, field.Field));
+                        c.Inject.Add(field);
+                    }
+                }
+
+                if (o.TryGetValue("risks", out var rk) && rk is List<object> riskList)
+                    c.Risks.AddRange(riskList.OfType<string>());
+
+                catalog._classes[c.Name] = c;
+            }
+
+            return catalog;
+        }
+
+        public bool Has(string className) => className != null && _classes.ContainsKey(className);
+
+        public CatalogClass Get(string className)
+        {
+            return className != null && _classes.TryGetValue(className, out var c) ? c : null;
+        }
+
+        /// <summary>클래스와 그 기본 클래스 사슬을 위에서 아래로(자기 자신 먼저) 돌려준다.</summary>
+        public IEnumerable<CatalogClass> Chain(string className)
+        {
+            var seen = new HashSet<string>();
+            var current = Get(className);
+            while (current != null && seen.Add(current.Name))
+            {
+                yield return current;
+                current = Get(current.BaseClass);
+            }
+        }
+
+        public CatalogMember FindMember(string className, string name)
+        {
+            foreach (var c in Chain(className))
+                foreach (var m in c.Members)
+                    if (m.Names.Contains(name)) return m;
+            return null;
+        }
+
+        public CatalogField FindInjectField(string className, string name)
+        {
+            foreach (var c in Chain(className))
+                foreach (var f in c.Inject)
+                    if (f.Names.Contains(name)) return f;
+            return null;
+        }
+
+        /// <summary>프롬프트에 넣을 목록. 지정한 클래스와 그 기본 클래스만 담는다.</summary>
+        public string ToPromptText(IEnumerable<string> classNames)
+        {
+            var sb = new StringBuilder();
+            var written = new HashSet<string>();
+            foreach (var name in classNames)
+            {
+                foreach (var c in Chain(name))
+                {
+                    if (!written.Add(c.Name)) continue;
+                    sb.Append("## ").Append(c.Name).Append(" (").Append(c.Kind).Append(", 네임스페이스 ").Append(c.Namespace);
+                    if (!string.IsNullOrEmpty(c.BaseClass) && Has(c.BaseClass)) sb.Append(", 기본 클래스 ").Append(c.BaseClass);
+                    sb.Append(")\n");
+                    if (!string.IsNullOrEmpty(c.Create)) sb.Append("생성: ").Append(c.Create).Append('\n');
+
+                    foreach (var f in c.Inject)
+                    {
+                        sb.Append("주입 가능 필드(setField): ").Append(string.Join(", ", f.Names)).Append(" : ").Append(f.Type);
+                        if (!string.IsNullOrEmpty(f.Note)) sb.Append(" — ").Append(f.Note);
+                        sb.Append('\n');
+                    }
+
+                    foreach (var m in c.Members)
+                    {
+                        sb.Append("- [").Append(m.MemberKind).Append(", ").Append(m.Visibility).Append(m.IsStatic && !m.Visibility.Contains("static") ? " static" : "").Append("] ")
+                          .Append(string.Join("/", m.Names));
+                        if (m.MemberKind == "method") sb.Append("  ").Append(m.Signature);
+                        else if (m.Signature != string.Join("/", m.Names)) sb.Append("  ").Append(m.Signature);
+                        if (m.ReadsDeltaTime) sb.Append("  (Time.deltaTime 을 읽음: 호출 전에 measureDt)");
+                        if (!string.IsNullOrEmpty(m.Note)) sb.Append(" — ").Append(m.Note);
+                        sb.Append('\n');
+                    }
+
+                    sb.Append('\n');
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        private static string Str(Dictionary<string, object> o, string key)
+        {
+            return o.TryGetValue(key, out var v) ? v as string : null;
+        }
+
+        private static bool Bool(Dictionary<string, object> o, string key)
+        {
+            return o.TryGetValue(key, out var v) && v is bool b && b;
+        }
+
+        private static IEnumerable<string> Names(Dictionary<string, object> o, string fallback)
+        {
+            if (o.TryGetValue("names", out var v) && v is List<object> list && list.Count > 0)
+                return list.OfType<string>().ToList();
+            return new[] { fallback };
+        }
+    }
+
+    /// <summary>명세 본문에서 근거 문구를 찾는 도구.</summary>
+    public static class SpecText
+    {
+        /// <summary>마크다운 강조와 공백 차이를 무시하고 비교하도록 정리한다.</summary>
+        public static string Normalize(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+
+            var sb = new StringBuilder(text.Length);
+            var lastWasSpace = false;
+            foreach (var c in text)
+            {
+                if (c == '*' || c == '`' || c == '|') continue; // 강조, 코드, 표 구분선
+                if (char.IsWhiteSpace(c))
+                {
+                    if (!lastWasSpace && sb.Length > 0) sb.Append(' ');
+                    lastWasSpace = true;
+                    continue;
+                }
+
+                sb.Append(c);
+                lastWasSpace = false;
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        public static bool ContainsQuote(string normalizedCorpus, string quote)
+        {
+            var q = Normalize(quote);
+            return q.Length > 0 && normalizedCorpus.Contains(q);
+        }
+    }
+}

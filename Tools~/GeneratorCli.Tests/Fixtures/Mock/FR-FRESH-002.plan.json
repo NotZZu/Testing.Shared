@@ -1,0 +1,70 @@
+{
+  "requirementId": "FR-FRESH-002",
+  "cases": [
+    {
+      "name": "GroundLife_AtZero_RemovesItem",
+      "pattern": "P4",
+      "designIndex": 0,
+      "steps": [
+        {
+          "op": "create",
+          "as": "def",
+          "type": "IngredientDefinition"
+        },
+        {
+          "op": "create",
+          "as": "item",
+          "type": "IngredientItem"
+        },
+        {
+          "op": "call",
+          "target": "item",
+          "method": "Initialize",
+          "args": [
+            {
+              "ref": "def"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "item",
+          "method": "SetGroundMode",
+          "args": [
+            true
+          ]
+        },
+        {
+          "op": "setField",
+          "target": "item",
+          "field": "<GroundLifeRemaining>k__BackingField",
+          "value": 0.0001
+        },
+        {
+          "op": "measureDt",
+          "as": "dt"
+        },
+        {
+          "op": "expectLog",
+          "pattern": "Destroy may not be called from edit mode",
+          "level": "Error"
+        },
+        {
+          "op": "invokePrivate",
+          "target": "item",
+          "method": "Update"
+        },
+        {
+          "op": "expect",
+          "actual": {
+            "target": "item",
+            "member": "GroundLifeRemaining"
+          },
+          "is": "equal",
+          "expected": 0,
+          "evidence": "남은 시간 0 도달"
+        }
+      ]
+    }
+  ]
+}

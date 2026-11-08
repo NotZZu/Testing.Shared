@@ -1,0 +1,66 @@
+{
+  "requirementId": "FR-FRESH-001",
+  "cases": [
+    {
+      "name": "GroundLife_DecreasesByElapsedTime",
+      "pattern": "P4",
+      "designIndex": 0,
+      "steps": [
+        {
+          "op": "create",
+          "as": "def",
+          "type": "IngredientDefinition",
+          "fields": {
+            "GroundLifeSeconds": 20
+          }
+        },
+        {
+          "op": "create",
+          "as": "item",
+          "type": "IngredientItem"
+        },
+        {
+          "op": "call",
+          "target": "item",
+          "method": "Initialize",
+          "args": [
+            {
+              "ref": "def"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "item",
+          "method": "SetGroundMode",
+          "args": [
+            true
+          ]
+        },
+        {
+          "op": "measureDt",
+          "as": "dt"
+        },
+        {
+          "op": "invokePrivate",
+          "target": "item",
+          "method": "Update"
+        },
+        {
+          "op": "expect",
+          "actual": {
+            "target": "item",
+            "member": "GroundLifeRemaining"
+          },
+          "is": "approx",
+          "expectedMinus": {
+            "value": 20,
+            "dt": "dt"
+          },
+          "tolerance": 0.0001,
+          "evidence": "신선도가 초당 1씩 줄어든다"
+        }
+      ]
+    }
+  ]
+}

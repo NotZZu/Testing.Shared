@@ -1,0 +1,20 @@
+{
+  "requirementId": "FR-FRESH-005",
+  "testCases": [
+    {
+      "title": "바닥에서 타이머가 시작되면 게이지가 표시된다",
+      "technique": "명세 기반",
+      "priority": "Medium",
+      "precondition": "바닥에 있고 타이머가 시작됨",
+      "steps": [
+        "재료를 바닥에 내려놓는다",
+        "재료 위를 확인한다"
+      ],
+      "testData": "-",
+      "expected": "재료 위에 게이지가 보인다",
+      "evidence": {
+        "quote": "재료 위에 게이지 표시"
+      }
+    }
+  ]
+}

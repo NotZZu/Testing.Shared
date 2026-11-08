@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Generator 코어와 같은 C# 9. -->
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Testing.Shared.Generator.Cli</AssemblyName>
+    <RootNamespace>Testing.Shared.Generator.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- net8 런타임이 없는 PC 에서도 더 새 런타임으로 실행되게 한다. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Unity 모듈과 같은 소스를 그대로 컴파일한다(복사본 없음). -->
+    <Compile Include="..\..\Generator\**\*.cs" Link="Generator\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

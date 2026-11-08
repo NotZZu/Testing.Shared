@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Generator 모듈 시험 프로젝트. NuGet 패키지 없이 로컬 DLL 만 참조한다.
+    - nunit.framework.dll : lib/ 에 둔 사본. Unity 프로젝트의 Library/PackageCache/com.unity.ext.nunit@*/net40/unity-custom/nunit.framework.dll 을
+      lib/ 로 복사해서 쓴다(저장소에는 넣지 않는다).
+    - Roslyn            : 생성된 C# 이 문법적으로 올바른지 검사하는 데만 쓴다. RoslynDir 속성으로 위치를 바꾼다.
+    실행: dotnet run 으로 실행하며 결과 파일 이름을 인자로 줄 수 있다
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <NoWarn>CS8981;CS0618;NU1701;CS1701;CS1702</NoWarn>
+    <StartupObject>Runner</StartupObject>
+    <RoslynDir Condition="'$(RoslynDir)' == ''">/usr/lib/dotnet/sdk/10.0.112/Roslyn/bincore</RoslynDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Runner.cs" />
+    <Compile Include="Tests/**/*.cs" />
+    <Compile Include="..\..\Generator\**\*.cs" Link="Generator\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\GeneratorCli\Cli\**\*.cs" Link="Cli\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\GeneratorCli\Program.cs" Link="Cli\Program.cs" />
+    <Reference Include="nunit.framework"><HintPath>lib/nunit.framework.dll</HintPath></Reference>
+    <Reference Include="Microsoft.CodeAnalysis"><HintPath>$(RoslynDir)/Microsoft.CodeAnalysis.dll</HintPath></Reference>
+    <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(RoslynDir)/Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
+    <Content Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" LinkBase="Fixtures" />
+  </ItemGroup>
+</Project>
