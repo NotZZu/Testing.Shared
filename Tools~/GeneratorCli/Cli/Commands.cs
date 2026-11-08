@@ -24,6 +24,7 @@ namespace Testing.Shared.Generator.Cli
         public string OutDir = "out";
         public double BudgetKrw = double.MaxValue;
         public int MaxRetries = 2;
+        public bool AllowUnpriced;          // 단가를 모르는 API 모델은 예산 상한이 듣지 않으므로 기본은 거부
     }
 
     public static class Commands
@@ -140,10 +141,17 @@ namespace Testing.Shared.Generator.Cli
             var p = cfg.Find(opt.ProfileName);
             if (p == null) { env.Out.WriteLine("프로필을 찾을 수 없다: " + opt.ProfileName); return 2; }
 
+            if (!p.IsLocal && !p.PriceKnown && !opt.AllowUnpriced)
+            {
+                env.Out.WriteLine("단가가 등록되지 않은 모델이라 예산 상한(원)이 듣지 않는다: " + p.Model
+                    + "\nmodels.json 에 price 를 채우거나, 감수하고 쓰려면 --allow-unpriced true 를 준다");
+                return 2;
+            }
+
             var key = "";
             if (!p.IsLocal)
             {
-                key = env.GetEnv(p.ApiKeyEnv);
+                key = (env.GetEnv(p.ApiKeyEnv) ?? "").Trim();     // 복사할 때 따라온 공백과 줄바꿈은 버린다
                 if (string.IsNullOrEmpty(key)) { env.Out.WriteLine("환경 변수 " + p.ApiKeyEnv + " 가 비어 있다"); return 2; }
             }
 

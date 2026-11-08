@@ -392,5 +392,43 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(h.Requests.Count, Is.EqualTo(1));
             Directory.Delete(outDir, true);
         }
+
+        const string UnpricedJson = @"{ ""fx"": { ""USD"": 1325 }, ""profiles"": {
+            ""np"": { ""kind"": ""api"", ""provider"": ""deepseek"", ""model"": ""deepseek-x"", ""apiKeyEnv"": ""DEEPSEEK_API_KEY"", ""jsonMode"": ""json"" } } }";
+
+        [Test]
+        public void generate_단가_없는_API_모델은_기본_거부_허용하면_진행()
+        {
+            var cfg = ModelConfig.Load(UnpricedJson, out var r);
+            Assert.That(cfg, Is.Not.Null, r.ToFeedback());
+            var inputs = GenerationInputs.Load(CliFx.DataDir);
+            var vars = new Dictionary<string, string> { { "DEEPSEEK_API_KEY", "DK" } };
+
+            var h = new FakeHandler { Respond = _ => FakeHandler.Json("{}") };
+            var w = new StringWriter();
+            var outDir = Path.Combine(Path.GetTempPath(), "gcli_np_" + Guid.NewGuid().ToString("N"));
+            var rc = Commands.Generate(cfg, inputs, new GenerateOptions { ProfileName = "np", Ids = new List<string> { "FR-FRESH-005" }, OutDir = outDir }, Env(h, vars, w));
+            Assert.That(rc, Is.EqualTo(2));
+            Assert.That(w.ToString(), Does.Contain("단가가 등록되지 않은"));
+            Assert.That(h.Requests.Count, Is.EqualTo(0), "거부했으면 호출이 없어야 한다");
+
+            var h2 = new FakeHandler { Respond = _ => FakeHandler.Json("{\"choices\":[{\"message\":{\"content\":\"{}\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}") };
+            Commands.Generate(cfg, inputs, new GenerateOptions { ProfileName = "np", Ids = new List<string> { "FR-FRESH-005" }, OutDir = outDir, AllowUnpriced = true }, Env(h2, vars, new StringWriter()));
+            Assert.That(h2.Requests.Count, Is.GreaterThan(0), "허용하면 호출한다");
+            if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
+        }
+
+        [Test]
+        public void API_키_앞뒤_공백과_줄바꿈은_잘라서_보낸다()
+        {
+            var h = new FakeHandler { Respond = _ => FakeHandler.Json("{\"choices\":[{\"message\":{\"content\":\"{}\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}") };
+            var outDir = Path.Combine(Path.GetTempPath(), "gcli_key_" + Guid.NewGuid().ToString("N"));
+            var inputs = GenerationInputs.Load(CliFx.DataDir);
+            Commands.Generate(CliFx.Config(), inputs, new GenerateOptions { ProfileName = "ds", Ids = new List<string> { "FR-FRESH-005" }, OutDir = outDir },
+                Env(h, new Dictionary<string, string> { { "DEEPSEEK_API_KEY", "  DK-KEY \n" } }, new StringWriter()));
+            Assert.That(h.Requests.Count, Is.GreaterThan(0));
+            Assert.That(h.Requests[0].Headers.Authorization.Parameter, Is.EqualTo("DK-KEY"));
+            if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
+        }
     }
 }
