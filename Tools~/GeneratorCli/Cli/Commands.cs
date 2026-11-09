@@ -11,8 +11,7 @@ namespace Testing.Shared.Generator.Cli
     public sealed class CommandEnvironment
     {
         public Func<string, string> GetEnv = Environment.GetEnvironmentVariable;
-        public 
-Func<HttpMessageHandler> HandlerFactory = () => null;     // 시험에서 가짜 서버를 끼운다
+        public Func<HttpMessageHandler> HandlerFactory = () => null;     // 시험에서 가짜 서버를 끼운다
         public Action<TimeSpan> Sleep;
         public TextWriter Out = Console.Out;
     }
@@ -32,8 +31,7 @@ Func<HttpMessageHandler> HandlerFactory = () => null;     // 시험에서 가짜
     {
         public const double Stage1OutputTokens = 800;     // 가정치: 실제 호출 전의 추정에만 쓴다
         public const double Stage2OutputTokens = 1200;
-        public const double 
-RetryFactor = 1.3;
+        public const double RetryFactor = 1.3;
 
         // ---------------------------------------------------------------- doctor
 
@@ -53,8 +51,7 @@ RetryFactor = 1.3;
                     key = env.GetEnv(p.ApiKeyEnv);
                     if (string.IsNullOrEmpty(key))
                     {
-                        env.Out.WriteLine("  
-[실패] 환경 변수 " + p.ApiKeyEnv + " 비어 있음");
+                        env.Out.WriteLine("  [실패] 환경 변수 " + p.ApiKeyEnv + " 비어 있음");
                         failures++;
                         continue;
                     }
@@ -66,8 +63,7 @@ RetryFactor = 1.3;
                 }
 
                 var ledger = new RunLedger();
-                using (var client = new HttpLlmClient(p, cfg, key, 
-env.HandlerFactory(), ledger, null, env.Sleep))
+                using (var client = new HttpLlmClient(p, cfg, key, env.HandlerFactory(), ledger, null, env.Sleep))
                 {
                     try
                     {
@@ -83,8 +79,7 @@ env.HandlerFactory(), ledger, null, env.Sleep))
                         var rec = ledger.Records[0];
                         env.Out.WriteLine("  응답: " + (ok ? "정상" : "JSON 형식 아님: " + Shorten(r.Text)));
                         env.Out.WriteLine("  사용량: 입력 " + rec.InputTokens + ", 출력 " + rec.OutputTokens + (rec.TokensEstimated ? ", 추정값" : "")
-                            + ", " + rec.Millis 
-+ "ms, " + Won(rec.Krw) + (p.PriceKnown ? "" : ", 단가 없음"));
+                            + ", " + rec.Millis + "ms, " + Won(rec.Krw) + (p.PriceKnown ? "" : ", 단가 없음"));
                         if (!ok) failures++;
                     }
                     catch (Exception e) when (e is LlmCallException || e is BudgetExceededException)
@@ -97,8 +92,7 @@ env.HandlerFactory(), ledger, null, env.Sleep))
             return failures == 0 ? 0 : 1;
         }
 
-        // -----------------------------
------------------------------------ estimate
+        // ---------------------------------------------------------------- estimate
 
         public sealed class Estimate
         {
@@ -110,8 +104,7 @@ env.HandlerFactory(), ledger, null, env.Sleep))
         }
 
         /// <summary>호출하지 않고 예상 비용을 계산한다. 출력 토큰은 가정치(1단계 800, 2단계 1200)와 재시도 1.3배를 쓴다.</summary>
-        public static List<Estimate> EstimateCosts(ModelConfig 
-cfg, IEnumerable<string> names, GenerationInputs inputs, IList<string> ids, double thinkFactor)
+        public static List<Estimate> EstimateCosts(ModelConfig cfg, IEnumerable<string> names, GenerationInputs inputs, IList<string> ids, double thinkFactor)
         {
             var items = inputs.Items(ids);
             long in1 = 0, in2 = 0; int n1 = 0, n2 = 0;
@@ -124,8 +117,7 @@ cfg, IEnumerable<string> names, GenerationInputs inputs, IList<string> ids, doub
                 n1++;
                 if (item.DesignOnly) continue;
                 var p2 = PromptBuilder.BuildStage2(item.Requirement, stubDesign + stubDesign + stubDesign, inputs.Catalog.ToPromptText(item.TargetClasses), null);
-                in2 += TokenEstim
-ator.Estimate(p2.System) + TokenEstimator.Estimate(p2.User);
+                in2 += TokenEstimator.Estimate(p2.System) + TokenEstimator.Estimate(p2.User);
                 n2++;
             }
 
@@ -144,8 +136,7 @@ ator.Estimate(p2.System) + TokenEstimator.Estimate(p2.User);
 
         // ---------------------------------------------------------------- generate
 
-        public static int Generate(ModelConfig cfg, GenerationInputs inputs, GenerateOptions opt, 
-CommandEnvironment env)
+        public static int Generate(ModelConfig cfg, GenerationInputs inputs, GenerateOptions opt, CommandEnvironment env)
         {
             var p = cfg.Find(opt.ProfileName);
             if (p == null) { env.Out.WriteLine("프로필 없음: " + opt.ProfileName); return 2; }
@@ -173,8 +164,7 @@ CommandEnvironment env)
             var batch = new BatchResult { Granularity = opt.Granularity };
             string stopped = null;
 
-            using (var client = new HttpLlmClient(p, cfg, key, env.HandlerFactory(), ledger, Path.Combine(outDir, "raw"), 
-env.Sleep))
+            using (var client = new HttpLlmClient(p, cfg, key, env.HandlerFactory(), ledger, Path.Combine(outDir, "raw"), env.Sleep))
             {
                 try
                 {
@@ -203,8 +193,7 @@ env.Sleep))
             var units = new List<RenderUnit>();
             foreach (var r in batch.Results)
             {
-                if (r.Design1.Json != 
-null) File.WriteAllText(Path.Combine(outDir, r.RequirementId + ".design.json"), r.Design1.Json, new UTF8Encoding(false));
+                if (r.Design1.Json != null) File.WriteAllText(Path.Combine(outDir, r.RequirementId + ".design.json"), r.Design1.Json, new UTF8Encoding(false));
                 if (r.Plan2.Json != null) File.WriteAllText(Path.Combine(outDir, r.RequirementId + ".plan.json"), r.Plan2.Json, new UTF8Encoding(false));
                 if (r.Plan != null) units.Add(new RenderUnit { Plan = r.Plan, Design = r.Design });
             }
@@ -219,22 +208,19 @@ null) File.WriteAllText(Path.Combine(outDir, r.RequirementId + ".design.json"), 
             }
 
             var md = new StringBuilder();
-            md.Append("# 생성 결과 
-").Append(p.Name).Append("\n\n회사 ").Append(p.Label).Append(", 모델 ").Append(p.Model).Append("\n\n");
+            md.Append("# 생성 결과 ").Append(p.Name).Append("\n\n회사 ").Append(p.Label).Append(", 모델 ").Append(p.Model).Append("\n\n");
             if (stopped != null) md.Append("중단됨: ").Append(stopped).Append("\n\n");
             md.Append("| 요구사항 | 1단계 | 시도 | 2단계 | 시도 | 근거 불일치 | 없는 이름 |\n|---|---|---|---|---|---|---|\n");
             foreach (var r in batch.Results)
             {
                 var fb = r.Design1.Feedbacks.Concat(r.Plan2.Feedbacks).ToList();
-                md.Append("| ").Appe
-nd(r.RequirementId).Append(" | ").Append(r.Design1.Ok ? "통과" : "실패").Append(" | ").Append(r.Design1.Attempts)
+                md.Append("| ").Append(r.RequirementId).Append(" | ").Append(r.Design1.Ok ? "통과" : "실패").Append(" | ").Append(r.Design1.Attempts)
                   .Append(" | ").Append(r.Plan2.Attempts == 0 ? "-" : r.Plan2.Ok ? "통과" : "실패").Append(" | ").Append(r.Plan2.Attempts)
                   .Append(" | ").Append(fb.Sum(f => Count(f, "명세 본문에 없는"))).Append(" | ").Append(fb.Sum(f => Count(f, "카탈로그에 없")))
                   .Append(" |\n");
             }
 
-            var inTok = 
-ledger.Records.Sum(x => x.InputTokens);
+            var inTok = ledger.Records.Sum(x => x.InputTokens);
             var outTok = ledger.Records.Sum(x => x.OutputTokens);
             md.Append("\n호출 ").Append(ledger.Records.Count).Append("회, 입력 ").Append(inTok.ToString("N0", CultureInfo.InvariantCulture))
               .Append(" 토큰, 출력 ").Append(outTok.ToString("N0", CultureInfo.InvariantCulture)).Append(" 토큰, 비용 ").Append(Won(ledger.SpentKrw))
@@ -246,13 +232,11 @@ ledger.Records.Sum(x => x.InputTokens);
                 head + BuildDetails(batch.Results, source, codeName, Encoding.UTF8.GetByteCount(head)), new UTF8Encoding(false));
 
             var calls = new StringBuilder();
-            foreach (var c in 
-ledger.Records)
+            foreach (var c in ledger.Records)
                 calls.Append("{\"stage\":").Append(Json.Quote(c.Stage)).Append(",\"requirement\":").Append(Json.Quote(c.RequirementId))
                      .Append(",\"attempt\":").Append(c.Attempt).Append(",\"inputTokens\":").Append(c.InputTokens).Append(",\"outputTokens\":").Append(c.OutputTokens)
                      .Append(",\"estimated\":").Append(c.TokensEstimated ? "true" : "false").Append(",\"krw\":").Append(c.Krw.ToString("R", CultureInfo.InvariantCulture))
-                     .Append(",\"millis\":").Append(c.Millis).Append(",
-\"networkRetries\":").Append(c.NetworkRetries).Append("}\n");
+                     .Append(",\"millis\":").Append(c.Millis).Append(",\"networkRetries\":").Append(c.NetworkRetries).Append("}\n");
             File.WriteAllText(Path.Combine(outDir, "calls.jsonl"), calls.ToString(), new UTF8Encoding(false));
 
             env.Out.WriteLine(md.ToString());
@@ -260,8 +244,7 @@ ledger.Records)
 
         public const int SummaryLimitBytes = 900000;     // GitHub 요약은 단계당 1 MiB 까지
 
-        /// <summary>요약 뒤에 붙일 실패 요구사항 표, TC 설계 표, 생성 
-코드. 용량이 모자라면 해당 구역을 빼고 한 줄만 남긴다.</summary>
+        /// <summary>요약 뒤에 붙일 실패 요구사항 표, TC 설계 표, 생성 코드. 용량이 모자라면 해당 구역을 빼고 한 줄만 남긴다.</summary>
         public static string BuildDetails(IEnumerable<RequirementResult> results, string code, string codeName, int usedBytes, int limitBytes = SummaryLimitBytes)
         {
             var list = results.ToList();
@@ -271,8 +254,7 @@ ledger.Records)
             void Put(string title, string body, string omitted)
             {
                 if (body == null) return;
-                var text = "\n## " + title + 
-"\n\n" + body;
+                var text = "\n## " + title + "\n\n" + body;
                 var size = Encoding.UTF8.GetByteCount(text);
                 if (size > left) { text = "\n" + omitted + "\n"; size = Encoding.UTF8.GetByteCount(text); }
                 sb.Append(text);
@@ -281,8 +263,7 @@ ledger.Records)
 
             Put("실패 요구사항", FailureTable(list), "실패 요구사항 표 생략. 용량 초과, Artifacts 참고.");
             Put("TC 설계", DesignTable(list), "TC 설계 표 생략. 용량 초과, Artifacts 참고.");
-            Put("생성 코드", CodeBlock(code, codeName), "생성 
-코드 생략. 용량 초과, Artifacts 참고.");
+            Put("생성 코드", CodeBlock(code, codeName), "생성 코드 생략. 용량 초과, Artifacts 참고.");
             return sb.ToString();
         }
 
@@ -293,8 +274,7 @@ ledger.Records)
             {
                 StageReport st = null; string stage = null;
                 if (!r.Design1.Ok) { st = r.Design1; stage = "1단계"; }
-                else if (r.Plan2.Attempts > 0 && !r.Plan2.Ok) { st = r.Plan2; 
-stage = "2단계"; }
+                else if (r.Plan2.Attempts > 0 && !r.Plan2.Ok) { st = r.Plan2; stage = "2단계"; }
                 if (st == null) continue;
                 var reason = st.Attempts == 0 ? "호출 전 중단" : st.Feedbacks.Count > 0 ? st.Feedbacks[st.Feedbacks.Count - 1] : "";
                 rows.Append("| ").Append(Cell(r.RequirementId, 40)).Append(" | ").Append(stage).Append(" | ").Append(Cell(reason, 300)).Append(" |\n");
@@ -312,8 +292,7 @@ stage = "2단계"; }
                 foreach (var tc in r.Design.TestCases)
                 {
                     n++;
-                    rows.Append("| ").Append(Cell(r.RequirementId, 
-40)).Append(" | ").Append(Cell(tc.Title, 120)).Append(" | ").Append(Cell(tc.Technique, 20))
+                    rows.Append("| ").Append(Cell(r.RequirementId, 40)).Append(" | ").Append(Cell(tc.Title, 120)).Append(" | ").Append(Cell(tc.Technique, 20))
                         .Append(" | ").Append(Cell(tc.Priority, 10)).Append(" | ").Append(Cell(tc.Expected, 200)).Append(" |\n");
                 }
             }
@@ -327,8 +306,7 @@ stage = "2단계"; }
             int run = 0, cur = 0;                      // 코드 안의 백틱 줄보다 긴 울타리를 쓴다
             foreach (var ch in code) { if (ch == '`') { cur++; if (cur > run) run = cur; } else cur = 0; }
             var fence = new string('`', Math.Max(3, run + 1));
-            return 
-"<details>\n<summary>" + codeName + "</summary>\n\n" + fence + "csharp\n" + code.TrimEnd() + "\n" + fence + "\n\n</details>\n";
+            return "<details>\n<summary>" + codeName + "</summary>\n\n" + fence + "csharp\n" + code.TrimEnd() + "\n" + fence + "\n\n</details>\n";
         }
 
         private static string Cell(string s, int max)
@@ -351,4 +329,4 @@ stage = "2단계"; }
 
         private static string Shorten(string s) => s == null ? "" : (s.Length <= 120 ? s : s.Substring(0, 120) + "…");
     }
-                }
+}
