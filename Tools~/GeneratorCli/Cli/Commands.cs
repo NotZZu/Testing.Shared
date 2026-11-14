@@ -103,6 +103,62 @@ namespace Testing.Shared.Generator.Cli
             public bool PriceKnown;
         }
 
+        /// <summary>
+        /// 이미 만들어 둔 1단계·2단계 JSON(<아이디>.design.json, <아이디>.plan.json)을 검증하고 시험 코드로 바꾼다. 모델을 부르지 않는다.
+        /// 사람이나 다른 도구가 쓴 계획도 같은 검증기와 같은 렌더러를 거치게 하려는 명령이다.
+        /// </summary>
+        public static int Render(GenerationInputs inputs, string plansDir, string outFile, string className, string modelTag, CommandEnvironment env)
+        {
+            var ids = Directory.GetFiles(plansDir, "*.plan.json").Select(f => Path.GetFileName(f).Replace(".plan.json", "")).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            var items = inputs.Items(ids).ToDictionary(i => i.Requirement.Id);
+            var units = new List<RenderUnit>();
+            var unconv = new List<KeyValuePair<string, UnconvertibleItem>>();
+            var failed = 0;
+
+            foreach (var id in ids)
+            {
+                var req = items[id].Requirement;
+                var designPath = Path.Combine(plansDir, id + ".design.json");
+                if (!File.Exists(designPath)) { env.Out.WriteLine("[실패] " + id + ": " + id + ".design.json 이 없다"); failed++; continue; }
+
+                TcDesign design = null;
+                var dv = TcDesignValidator.Validate(Json.Parse(File.ReadAllText(designPath, Encoding.UTF8)), id, req.Stage1Corpus, out design);
+                if (!dv.IsValid) { env.Out.WriteLine("[실패] " + id + " 1단계\n" + dv.ToFeedback()); failed++; continue; }
+
+                var corpus = new StringBuilder(req.RowText);
+                foreach (var tc in design.TestCases) corpus.Append('\n').Append(tc.EvidenceQuote);
+
+                ExecPlan plan = null;
+                var pv = ExecPlanValidator.Validate(Json.Parse(File.ReadAllText(Path.Combine(plansDir, id + ".plan.json"), Encoding.UTF8)),
+                    id, design.TestCases.Count, inputs.Catalog, corpus.ToString(), out plan);
+                if (!pv.IsValid) { env.Out.WriteLine("[실패] " + id + " 2단계\n" + pv.ToFeedback(40)); failed++; continue; }
+
+                if (plan.Cases.Count > 0) units.Add(new RenderUnit { Plan = plan, Design = design });
+                foreach (var u in plan.Unconvertible) unconv.Add(new KeyValuePair<string, UnconvertibleItem>(id, u));
+                env.Out.WriteLine("[통과] " + id + ": case " + plan.Cases.Count + ", 변환 불가 " + plan.Unconvertible.Count);
+            }
+
+            if (units.Count > 0)
+            {
+                var source = NUnitRenderer.RenderFile(className, units, inputs.Catalog,
+                    new RenderOptions { ModelTag = modelTag, ExtraUsings = inputs.ExtraUsings, ExcludeUsings = inputs.ExcludeUsings });
+                File.WriteAllText(outFile, source, new UTF8Encoding(false));
+            }
+
+            var md = new StringBuilder();
+            md.Append("# 렌더링 결과\n\n요구사항 ").Append(ids.Count).Append("건 중 검증 통과 ").Append(ids.Count - failed).Append("건, 실패 ").Append(failed)
+              .Append("건. 시험 ").Append(units.Sum(u => u.Plan.Cases.Count)).Append("개, 변환 불가 TC ").Append(unconv.Count).Append("건.\n");
+            if (unconv.Count > 0)
+            {
+                md.Append("\n## 변환 불가 TC\n\n| 요구사항 | TC 순서 | 사유 |\n|---|---|---|\n");
+                foreach (var kv in unconv)
+                    md.Append("| ").Append(kv.Key).Append(" | ").Append(kv.Value.DesignIndex).Append(" | ").Append(kv.Value.Reason.Replace("|", "/").Replace("\n", " ")).Append(" |\n");
+            }
+            File.WriteAllText(Path.ChangeExtension(outFile, ".summary.md"), md.ToString(), new UTF8Encoding(false));
+            env.Out.WriteLine("시험 " + units.Sum(u => u.Plan.Cases.Count) + "개, 실패 " + failed + "건 → " + outFile);
+            return failed == 0 ? 0 : 3;
+        }
+
         /// <summary>호출하지 않고 예상 비용을 계산한다. 출력 토큰은 가정치(1단계 800, 2단계 1200)와 재시도 1.3배를 쓴다.</summary>
         public static List<Estimate> EstimateCosts(ModelConfig cfg, IEnumerable<string> names, GenerationInputs inputs, IList<string> ids, double thinkFactor)
         {
@@ -195,7 +251,7 @@ namespace Testing.Shared.Generator.Cli
             {
                 if (r.Design1.Json != null) File.WriteAllText(Path.Combine(outDir, r.RequirementId + ".design.json"), r.Design1.Json, new UTF8Encoding(false));
                 if (r.Plan2.Json != null) File.WriteAllText(Path.Combine(outDir, r.RequirementId + ".plan.json"), r.Plan2.Json, new UTF8Encoding(false));
-                if (r.Plan != null) units.Add(new RenderUnit { Plan = r.Plan, Design = r.Design });
+                if (r.Plan != null && r.Plan.Cases.Count > 0) units.Add(new RenderUnit { Plan = r.Plan, Design = r.Design });
             }
 
             string source = null, codeName = null;
@@ -203,7 +259,7 @@ namespace Testing.Shared.Generator.Cli
             {
                 codeName = "GeneratedTests_" + Ident(p.Name) + ".cs";
                 source = NUnitRenderer.RenderFile("GeneratedTests_" + Ident(p.Name), units, inputs.Catalog,
-                    new RenderOptions { ModelTag = p.Name == p.Model ? p.Name : p.Name + ", " + p.Model });
+                    new RenderOptions { ModelTag = p.Name == p.Model ? p.Name : p.Name + ", " + p.Model, ExtraUsings = inputs.ExtraUsings, ExcludeUsings = inputs.ExcludeUsings });
                 File.WriteAllText(Path.Combine(outDir, codeName), source, new UTF8Encoding(false));
             }
 
@@ -215,9 +271,18 @@ namespace Testing.Shared.Generator.Cli
             {
                 var fb = r.Design1.Feedbacks.Concat(r.Plan2.Feedbacks).ToList();
                 md.Append("| ").Append(r.RequirementId).Append(" | ").Append(r.Design1.Ok ? "통과" : "실패").Append(" | ").Append(r.Design1.Attempts)
-                  .Append(" | ").Append(r.Plan2.Attempts == 0 ? "-" : r.Plan2.Ok ? "통과" : "실패").Append(" | ").Append(r.Plan2.Attempts)
+                  .Append(" | ").Append(r.Plan2.Attempts == 0 ? "-" : r.Plan2.Ok ? (r.Plan != null && r.Plan.Cases.Count == 0 ? "변환 불가" : "통과") : "실패").Append(" | ").Append(r.Plan2.Attempts)
                   .Append(" | ").Append(fb.Sum(f => Count(f, "명세 본문에 없는"))).Append(" | ").Append(fb.Sum(f => Count(f, "카탈로그에 없")))
                   .Append(" |\n");
+            }
+
+            var unconv = batch.Results.Where(r => r.Plan != null && r.Plan.Unconvertible.Count > 0).ToList();
+            if (unconv.Count > 0)
+            {
+                md.Append("\n## 변환 불가 TC\n\n| 요구사항 | TC 순서 | 사유 |\n|---|---|---|\n");
+                foreach (var r in unconv)
+                    foreach (var u in r.Plan.Unconvertible)
+                        md.Append("| ").Append(r.RequirementId).Append(" | ").Append(u.DesignIndex).Append(" | ").Append(u.Reason.Replace("|", "/").Replace("\n", " ")).Append(" |\n");
             }
 
             var inTok = ledger.Records.Sum(x => x.InputTokens);

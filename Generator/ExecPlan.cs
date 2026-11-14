@@ -56,11 +56,19 @@ namespace Testing.Shared.Generator
         public List<PlanStep> Steps = new List<PlanStep>();
     }
 
+    /// <summary>코드로 옮길 수 없다고 모델이 표시한 TC 와 그 사유.</summary>
+    public sealed class UnconvertibleItem
+    {
+        public int DesignIndex = -1;
+        public string Reason;
+    }
+
     /// <summary>2단계 결과: 요구사항 1건의 실행 계획. 템플릿 렌더러가 NUnit 코드로 바꾼다.</summary>
     public sealed class ExecPlan
     {
         public string RequirementId;
         public List<PlanCase> Cases = new List<PlanCase>();
+        public List<UnconvertibleItem> Unconvertible = new List<UnconvertibleItem>();
     }
 
     public static class ExecPlanValidator
@@ -103,7 +111,7 @@ namespace Testing.Shared.Generator
             var c = new Checker(result);
             plan = null;
 
-            var root = c.Object(json, "$", new[] { "requirementId", "cases" }, new string[0]);
+            var root = c.Object(json, "$", new[] { "requirementId", "cases" }, new[] { "unconvertible" });
             if (root == null) return result;
 
             var normalizedCorpus = SpecText.Normalize(corpus);
@@ -111,7 +119,8 @@ namespace Testing.Shared.Generator
             if (parsed.RequirementId != null && parsed.RequirementId != expectedRequirementId)
                 result.Add("$.requirementId", "요청한 요구사항(" + expectedRequirementId + ")과 다르다: " + parsed.RequirementId);
 
-            var cases = c.Array(root, "cases", "$", 1, 20);
+            var cases = c.Array(root, "cases", "$", 0, 20);
+            var usedIndexes = new HashSet<int>();
             if (cases != null)
             {
                 var names = new HashSet<string>();
@@ -124,8 +133,34 @@ namespace Testing.Shared.Generator
                     if (pc.Name != null && !names.Add(pc.Name))
                         result.Add(path + ".name", "시험 이름이 중복된다: " + pc.Name);
                     parsed.Cases.Add(pc);
+                    if (pc.DesignIndex >= 0) usedIndexes.Add(pc.DesignIndex);
                 }
             }
+
+            if (root.ContainsKey("unconvertible"))
+            {
+                var uncList = c.Array(root, "unconvertible", "$", 0, 50);
+                if (uncList != null)
+                {
+                    for (var i = 0; i < uncList.Count; i++)
+                    {
+                        var path = "unconvertible[" + i + "]";
+                        var uo = c.Object(uncList[i], path, new[] { "designIndex", "reason" }, new string[0]);
+                        if (uo == null) continue;
+                        var idx = c.Int(uo, "designIndex", path);
+                        var reason = c.String(uo, "reason", path);
+                        if (idx == null || reason == null) continue;
+                        if (idx.Value >= designCount) { result.Add(path + ".designIndex", "TC 설계는 " + designCount + "개인데 " + idx.Value + " 를 가리킨다"); continue; }
+                        if (usedIndexes.Contains(idx.Value)) { result.Add(path + ".designIndex", "이미 case 로 만들었거나 중복이다. TC 하나는 case 이거나 변환 불가 중 하나여야 한다"); continue; }
+                        if (reason.Trim().Length < 5 || reason.Length > 300) { result.Add(path + ".reason", "사유는 5자 이상 300자 이하의 한 문장이어야 한다"); continue; }
+                        usedIndexes.Add(idx.Value);
+                        parsed.Unconvertible.Add(new UnconvertibleItem { DesignIndex = idx.Value, Reason = reason.Trim() });
+                    }
+                }
+            }
+
+            if (result.IsValid && parsed.Cases.Count == 0 && parsed.Unconvertible.Count == 0)
+                result.Add("$.cases", "case 가 없으면 unconvertible 에 변환 불가 TC 와 사유를 적어야 한다");
 
             if (result.IsValid) plan = parsed;
             return result;

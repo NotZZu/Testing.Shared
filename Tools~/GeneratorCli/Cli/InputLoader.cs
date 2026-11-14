@@ -15,6 +15,8 @@ namespace Testing.Shared.Generator.Cli
         public Dictionary<string, Dictionary<string, object>> Seams = new Dictionary<string, Dictionary<string, object>>();
         public string SpecContext;
         public List<string> AllIds = new List<string>();
+        public List<string> ExtraUsings = new List<string>();
+        public List<string> ExcludeUsings = new List<string>();
 
         public static GenerationInputs Load(string dir)
         {
@@ -34,6 +36,15 @@ namespace Testing.Shared.Generator.Cli
 
             var sections = (Dictionary<string, object>)((Dictionary<string, object>)Json.Parse(Read(dir, "context_sections.json")))["sections"];
             g.SpecContext = string.Join("\n\n", sections.Select(kv => kv.Key + "\n" + kv.Value));
+
+            // 선택 설정: 생성 파일 using 을 더하거나 뺀다. 파일이 없으면 카탈로그에서 자동 수집한 것만 쓴다.
+            var configPath = Path.Combine(dir, "generator.config.json");
+            if (File.Exists(configPath))
+            {
+                var cfg = (Dictionary<string, object>)Json.Parse(File.ReadAllText(configPath, Encoding.UTF8));
+                if (cfg.TryGetValue("extraUsings", out var eu) && eu is List<object> el) g.ExtraUsings.AddRange(el.OfType<string>());
+                if (cfg.TryGetValue("excludeUsings", out var xu) && xu is List<object> xl) g.ExcludeUsings.AddRange(xl.OfType<string>());
+            }
             return g;
         }
 
@@ -79,6 +90,9 @@ namespace Testing.Shared.Generator.Cli
             }
             return items;
         }
+
+        /// <summary>요구사항 하나의 시험 대상 클래스(보조 클래스 포함). 설계만 만드는 분류여도 계산해 돌려준다.</summary>
+        public List<string> TargetClassesOf(string id) => TargetClasses(Seams.TryGetValue(id, out var seam) ? seam : null);
 
         private List<string> TargetClasses(Dictionary<string, object> seam)
         {

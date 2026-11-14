@@ -14,6 +14,9 @@ namespace Testing.Shared.Generator
         /// <summary>열거형 등 카탈로그에 클래스로 없는 형식의 네임스페이스. 생성 파일 위쪽 using 에 들어간다.</summary>
         public List<string> ExtraUsings = new List<string>();
 
+        /// <summary>자동 수집한 using 에서 빼는 네임스페이스. 이름이 겹치는 형식을 피할 때 쓴다.</summary>
+        public List<string> ExcludeUsings = new List<string>();
+
         /// <summary>생성 파일 머리 주석에 남길 모델 이름.</summary>
         public string ModelTag = "";
     }
@@ -102,8 +105,29 @@ namespace Testing.Shared.Generator
                         if (step.Type != null && catalog.Get(step.Type) != null)
                             set.Add(catalog.Get(step.Type).Namespace);
 
+            // 계획에서 쓴 열거형의 네임스페이스는 카탈로그 enums 에서 찾아 넣는다.
+            foreach (var unit in units)
+                foreach (var pc in unit.Plan.Cases)
+                    foreach (var step in pc.Steps)
+                        foreach (var v in ValuesOf(step))
+                            if (v != null && v.Kind == ValueKind.Enum)
+                            {
+                                var ns = catalog.EnumNamespace(v.EnumType);
+                                if (ns != null) set.Add(ns);
+                            }
+
             set.Remove(options.Namespace);
+            foreach (var ex in options.ExcludeUsings) set.Remove(ex);
             return set;
+        }
+
+        private static IEnumerable<PlanValue> ValuesOf(PlanStep s)
+        {
+            foreach (var a in s.Args) yield return a;
+            foreach (var f in s.Fields) yield return f.Value;
+            yield return s.Value;
+            yield return s.Expected;
+            yield return s.ExpectedMinusValue;
         }
 
         private static void RenderStep(StringBuilder sb, PlanStep s, ApiCatalog catalog)

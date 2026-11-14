@@ -109,7 +109,7 @@ testCases 는 1~8개다.";
 
 규칙
 1. 카탈로그에 있는 클래스, 메서드, 필드만 쓴다. 목록에 없는 이름을 지어내지 않는다.
-2. TC 설계의 각 TC 를 case 하나로 만들고 designIndex 에 그 TC 의 순서(0부터)를 쓴다. TC 를 코드로 옮길 수 없으면 그 TC 는 건너뛴다.
+2. TC 설계의 각 TC 를 case 하나로 만들고 designIndex 에 그 TC 의 순서(0부터)를 쓴다. TC 를 코드로 옮길 수 없으면 case 로 만들지 말고 unconvertible 배열에 {""designIndex"": 순서, ""reason"": 사유 한 문장}으로 적는다. 사유에는 카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 구체적으로 쓴다. 모든 TC 가 변환 불가이면 cases 는 빈 배열로 두고 unconvertible 만 채운다. 사유 없이 cases 를 비우지 않는다.
 3. 기대값은 요구사항 표와 TC 설계에 적힌 값만 쓴다. 근거 문구는 글자 그대로 복사한다.
 4. Time.deltaTime 을 읽는다고 표시된 메서드는 measureDt 후에 부른다.
 5. case 이름은 영문으로 시작하는 C# 메서드 이름(영문·숫자·밑줄)이다.

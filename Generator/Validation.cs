@@ -84,6 +84,14 @@ namespace Testing.Shared.Generator
             return s;
         }
 
+        public int? Int(Dictionary<string, object> obj, string key, string path)
+        {
+            if (!obj.TryGetValue(key, out var v)) return null;
+            if (v is double d && d == System.Math.Floor(d) && d >= 0 && d < 100000) return (int)d;
+            Fail(path + "." + key, "0 이상의 정수여야 한다");
+            return null;
+        }
+
         public List<object> Array(Dictionary<string, object> obj, string key, string path, int min, int max)
         {
             if (!obj.TryGetValue(key, out var v)) return null;

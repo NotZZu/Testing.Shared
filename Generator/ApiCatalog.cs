@@ -50,6 +50,10 @@ namespace Testing.Shared.Generator
     public sealed class ApiCatalog
     {
         private readonly Dictionary<string, CatalogClass> _classes = new Dictionary<string, CatalogClass>();
+        private readonly Dictionary<string, string> _enumNamespaces = new Dictionary<string, string>();
+
+        /// <summary>열거형 이름의 네임스페이스. 카탈로그 enums 에 없으면 null.</summary>
+        public string EnumNamespace(string enumName) => enumName != null && _enumNamespaces.TryGetValue(enumName, out var ns) ? ns : null;
 
         public IEnumerable<CatalogClass> Classes => _classes.Values;
 
@@ -108,6 +112,16 @@ namespace Testing.Shared.Generator
                     c.Risks.AddRange(riskList.OfType<string>());
 
                 catalog._classes[c.Name] = c;
+            }
+
+            if (root.TryGetValue("enums", out var en) && en is List<object> enumList)
+            {
+                foreach (var eo in enumList.OfType<Dictionary<string, object>>())
+                {
+                    var name = Str(eo, "name");
+                    var ns = Str(eo, "namespace");
+                    if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ns)) catalog._enumNamespaces[name] = ns;
+                }
             }
 
             return catalog;

@@ -15,6 +15,9 @@ namespace Testing.Shared.Generator.Cli
   generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...]
            [--granularity requirement|module|all] [--out out] [--budget-krw 3000] [--retries 2]
            [--allow-unpriced true]
+  render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시]
+           (모델 호출 없이 <아이디>.design.json, <아이디>.plan.json 을 검증하고 시험 코드로 바꿈)
+  prompt2  --data <입력 폴더> --plans <JSON 폴더> --reqs 아이디,...  (2단계 프롬프트를 그대로 출력. 모델 호출 없음)
 키는 프로필의 apiKeyEnv 환경 변수에서만 읽고 파일, 로그, 출력에는 쓰지 않음.";
 
         private static readonly string[] PilotIds =
@@ -29,6 +32,32 @@ namespace Testing.Shared.Generator.Cli
 
                 var cmd = args[0];
                 var o = ParseOptions(args.Skip(1).ToArray());
+
+                if (cmd == "prompt2")
+                {
+                    var pin = GenerationInputs.Load(Require(o, "data"));
+                    var pdir = Require(o, "plans");
+                    foreach (var item in pin.Items(o["reqs"].Split(',')))
+                    {
+                        var dj = File.ReadAllText(Path.Combine(pdir, item.Requirement.Id + ".design.json"), Encoding.UTF8);
+                        var classes = pin.TargetClassesOf(item.Requirement.Id);
+                        var text = pin.Catalog.ToPromptText(classes);
+                        if (classes.Any(c => c == "PlayerDropThrow" || c == "PlayerInteraction" || c == "PlayerCharacter") && !classes.Contains("FakeIntentSource"))
+                            text += pin.Catalog.ToPromptText(new[] { "FakeIntentSource" });
+                        var pr = PromptBuilder.BuildStage2(item.Requirement, dj, text, null);
+                        Console.WriteLine("#### " + item.Requirement.Id + " classes=" + string.Join(",", classes) + "\n" + pr.User);
+                    }
+                    return 0;
+                }
+
+                if (cmd == "render")
+                {
+                    var rinputs = GenerationInputs.Load(Require(o, "data"));
+                    var outFile = Require(o, "out");
+                    var className = o.TryGetValue("class", out var cn) ? cn : Path.GetFileNameWithoutExtension(outFile);
+                    var tag = o.TryGetValue("model-tag", out var mt) ? mt : "";
+                    return Commands.Render(rinputs, Require(o, "plans"), outFile, className, tag, new CommandEnvironment());
+                }
                 if (!o.TryGetValue("models", out var modelsPath)) { Console.WriteLine("--models 필요\n" + Usage); return 2; }
 
                 var cfg = ModelConfig.Load(File.ReadAllText(modelsPath, Encoding.UTF8), out var result);
