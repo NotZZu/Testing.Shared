@@ -19,7 +19,10 @@ namespace Testing.Shared.Generator.Tests
   { ""class"": ""Dial"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
     ""lifecycle"": [""Awake""], ""needs"": [""IGauge""],
     ""members"": [ { ""name"": ""Value"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
-                { ""name"": ""Spin"", ""memberKind"": ""method"", ""signature"": ""void Spin()"", ""visibility"": ""public"" } ] },
+                { ""name"": ""Spin"", ""memberKind"": ""method"", ""signature"": ""void Spin()"", ""visibility"": ""public"" },
+                { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] } ],
+    ""companions"": [""Gauge""],
+    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
     ""requires"": [""Bulb""], ""lifecycle"": [""Awake""],
@@ -139,6 +142,40 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(text, Does.Contain("needs): IGauge"));
             Assert.That(text, Does.Contain("구현하는 인터페이스: IGauge"));
             Assert.That(text, Does.Contain("Mode: Off, Dim, Full"));
+        }
+
+        const string TickDial = @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Tick"", ""args"": [] }";
+        static readonly string ExpectOnly =
+            @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""equal"", ""expected"": 3, ""evidence"": """ + Quote + @""" }";
+
+        [Test]
+        public void needsSet_필드를_넣지_않고_메서드를_부르면_거부한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, TickDial, ExpectOnly));
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.ToFeedback(), Does.Contain("_input"));
+            Assert.That(r.ToFeedback(), Does.Contain("setField"));
+        }
+
+        [Test]
+        public void needsSet_필드를_먼저_넣으면_통과한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_input"", ""value"": 1 }", TickDial, ExpectOnly));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void 카탈로그의_companions_를_따라간다()
+        {
+            Assert.That(string.Join(",", Catalog().CompanionsOf("Dial")), Is.EqualTo("Gauge"));
+            Assert.That(Catalog().CompanionsOf("Lamp").Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void 프롬프트에_needsSet_안내가_담긴다()
+        {
+            Assert.That(Catalog().ToPromptText(new[] { "Dial" }), Does.Contain("호출 전에 setField 로 _input"));
         }
     }
 }

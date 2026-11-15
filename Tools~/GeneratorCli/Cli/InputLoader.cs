@@ -50,7 +50,7 @@ namespace Testing.Shared.Generator.Cli
 
         private static string Read(string dir, string name) => File.ReadAllText(Path.Combine(dir, name), Encoding.UTF8);
 
-        // 클래스를 시험하려면 함께 만들어야 하는 보조 클래스
+        // 카탈로그에 companions 가 없을 때만 쓰는 예전 방식의 보조 클래스 표(하위 호환용)
         private static readonly Dictionary<string, string[]> Support = new Dictionary<string, string[]>
         {
             { "IngredientItem", new[] { "IngredientDefinition" } },
@@ -103,9 +103,13 @@ namespace Testing.Shared.Generator.Cli
                 foreach (Match m in Regex.Matches((string)entry, @"\b([A-Z][A-Za-z0-9]*)\."))
                     Add(result, m.Groups[1].Value);
 
+            // 보조 클래스는 카탈로그의 companions 를 우선 쓰고, 적힌 것이 없는 클래스만 예전 표로 채운다.
             foreach (var c in result.ToList())
-                if (Support.TryGetValue(c, out var extra))
-                    foreach (var e in extra) Add(result, e);
+            {
+                var companions = Catalog.CompanionsOf(c);
+                if (companions.Count > 0) { foreach (var e in companions) Add(result, e); }
+                else if (Support.TryGetValue(c, out var extra)) foreach (var e in extra) Add(result, e);
+            }
 
             return result;
         }

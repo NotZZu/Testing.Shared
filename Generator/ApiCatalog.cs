@@ -14,6 +14,11 @@ namespace Testing.Shared.Generator
         public string Visibility;      // public | private | protected (static 은 IsStatic)
         public bool IsStatic;
         public bool ReadsDeltaTime;
+
+        /// <summary>
+        /// 이 메서드가 읽는 주입 필드. 호출 전에 setField 로 값을 넣지 않으면 기본값을 읽는다.
+        /// </summary>
+        public List<string> NeedsSet = new List<string>();
         public bool UsesPhysicsQuery;
         public string Note;
 
@@ -58,6 +63,7 @@ namespace Testing.Shared.Generator
 
         /// <summary>이 클래스가 구현하는 인터페이스 이름. needs 를 채울 수 있는 구현을 찾는 데 쓴다.</summary>
         public List<string> Implements = new List<string>();
+        public List<string> Companions = new List<string>(); // 이 클래스를 시험할 때 함께 만들어야 하는 보조 클래스
 
         /// <summary>시험 코드에서 직접 만들 수 있는 종류인가.</summary>
         public bool IsCreatable => Kind == "component" || Kind == "scriptable";
@@ -121,6 +127,8 @@ namespace Testing.Shared.Generator
                             Note = Str(mo, "note"),
                         };
                         member.Names.AddRange(Names(mo, member.Name));
+                        if (mo.TryGetValue("needsSet", out var ns) && ns is List<object> needsSetList)
+                            member.NeedsSet.AddRange(needsSetList.OfType<string>());
                         c.Members.Add(member);
                     }
                 }
@@ -146,6 +154,9 @@ namespace Testing.Shared.Generator
 
                 if (o.TryGetValue("implements", out var im) && im is List<object> implList)
                     c.Implements.AddRange(implList.OfType<string>());
+
+                if (o.TryGetValue("companions", out var cp) && cp is List<object> companionList)
+                    c.Companions.AddRange(companionList.OfType<string>());
 
                 if (o.TryGetValue("risks", out var rk) && rk is List<object> riskList)
                     c.Risks.AddRange(riskList.OfType<string>());
@@ -229,6 +240,25 @@ namespace Testing.Shared.Generator
             into.Add(className);
         }
 
+        /// <summary>
+        /// 이 클래스를 시험할 때 함께 만들어야 하는 보조 클래스(companions)를 되돌린다. 카탈로그에 적힌 것만 쓴다.
+        /// 보조 클래스가 또 다른 보조 클래스를 요구하면 그것도 따라간다.
+        /// </summary>
+        public IReadOnlyList<string> CompanionsOf(string className)
+        {
+            var result = new List<string>();
+            var queue = new Queue<string>();
+            queue.Enqueue(className);
+            while (queue.Count > 0)
+            {
+                var name = queue.Dequeue();
+                if (!_classes.TryGetValue(name, out var c)) continue;
+                foreach (var x in c.Companions)
+                    if (x != className && !result.Contains(x)) { result.Add(x); queue.Enqueue(x); }
+            }
+            return result;
+        }
+
         /// <summary>클래스 사슬이 밝힌 needs 의 합집합.</summary>
         public IReadOnlyCollection<string> NeedsOf(string className)
         {
@@ -286,6 +316,7 @@ namespace Testing.Shared.Generator
                         if (m.MemberKind == "method") sb.Append("  ").Append(m.Signature);
                         else if (m.Signature != string.Join("/", m.Names)) sb.Append("  ").Append(m.Signature);
                         if (m.ReadsDeltaTime) sb.Append("  (Time.deltaTime 을 읽음: 호출 전에 measureDt)");
+                        if (m.NeedsSet.Count > 0) sb.Append("  (호출 전에 setField 로 ").Append(string.Join(", ", m.NeedsSet)).Append(" 를 넣어야 함)");
                         if (!string.IsNullOrEmpty(m.Note)) sb.Append(" — ").Append(m.Note);
                         sb.Append('\n');
                     }

@@ -111,6 +111,7 @@ namespace Testing.Shared.Generator
             public string Kind;       // object | dt | result
             public string ClassName;  // object 일 때
             public string Group;      // 같은 게임 오브젝트에 붙은 컴포넌트 변수들의 묶음 이름(첫 변수 이름)
+            public HashSet<string> SetFields = new HashSet<string>(); // 지금까지 setField 로 값을 넣은 필드
         }
 
         /// <summary>같은 오브젝트(Group)에 지금까지 붙은 형식 이름 전체(RequireComponent 자동 부착, 기본 클래스, 인터페이스 포함).</summary>
@@ -368,6 +369,19 @@ namespace Testing.Shared.Generator
             return step;
         }
 
+        /// <summary>
+        /// 메서드가 읽는 주입 필드(needsSet)를 호출 전에 setField 로 넣었는지 본다.
+        /// 넣지 않으면 메서드는 기본값(0, null)을 읽어 시험이 우연히 통과하거나 엉뚱하게 실패한다.
+        /// </summary>
+        private static void CheckNeedsSet(CatalogMember member, Var target, string targetName, string path, ValidationResult result)
+        {
+            if (member == null || target == null || member.NeedsSet.Count == 0) return;
+            foreach (var field in member.NeedsSet)
+                if (!target.SetFields.Contains(field))
+                    result.Add(path + ".method", member.Name + " 는 " + field + " 를 읽는다. 호출 전에 " + targetName + " 에 setField 로 " + field
+                        + " 값을 먼저 넣는다(awake 나 다른 필드로는 채워지지 않는다)");
+        }
+
         private static PlanStep ValidateAwake(Dictionary<string, object> obj, string path, ApiCatalog catalog,
             Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
         {
@@ -419,6 +433,8 @@ namespace Testing.Shared.Generator
             if (v != null && step.Field != null && catalog.FindInjectField(v.ClassName, step.Field) == null)
                 result.Add(path + ".field", v.ClassName + " 의 주입 가능 필드 목록에 없다: " + step.Field);
 
+            if (v != null && step.Field != null) v.SetFields.Add(step.Field);
+
             step.Value = ParseValue(obj["value"], path + ".value", vars, catalog, result);
             return step;
         }
@@ -431,6 +447,7 @@ namespace Testing.Shared.Generator
             step.Static = obj.TryGetValue("static", out var sv) && sv is bool sb && sb;
 
             string className;
+            Var targetVar = null;
             if (step.Static)
             {
                 step.Type = obj.ContainsKey("type") ? c.String(obj, "type", path) : null;
@@ -445,6 +462,7 @@ namespace Testing.Shared.Generator
                 if (step.Target == null) result.Add(path + ".target", "target 이 필요하다");
                 var v = step.Target != null ? RequireObject(vars, step.Target, path + ".target", result) : null;
                 className = v?.ClassName;
+                targetVar = v;
             }
 
             if (className != null && catalog.Has(className) && step.Method != null)
@@ -456,6 +474,8 @@ namespace Testing.Shared.Generator
                     result.Add(path + ".method", step.Method + " 는 공개 메서드가 아니다. invokePrivate 를 쓴다");
                 else if (m.IsStatic != step.Static)
                     result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
+
+                if (m != null && m.MemberKind == "method") CheckNeedsSet(m, targetVar, step.Target, path, result);
             }
 
             ParseArgs(obj, path, vars, catalog, step, result, c);
@@ -471,6 +491,7 @@ namespace Testing.Shared.Generator
             step.Static = obj.TryGetValue("static", out var sv) && sv is bool sb && sb;
 
             string className;
+            Var targetVar = null;
             if (step.Static)
             {
                 step.Type = obj.ContainsKey("type") ? c.String(obj, "type", path) : null;
@@ -485,6 +506,7 @@ namespace Testing.Shared.Generator
                 if (step.Target == null) result.Add(path + ".target", "target 이 필요하다");
                 var v = step.Target != null ? RequireObject(vars, step.Target, path + ".target", result) : null;
                 className = v?.ClassName;
+                targetVar = v;
             }
 
             if (className != null && catalog.Has(className) && step.Method != null)
@@ -494,6 +516,7 @@ namespace Testing.Shared.Generator
                     result.Add(path + ".method", className + " 에 그런 메서드가 카탈로그에 없다: " + step.Method);
                 else
                 {
+                    CheckNeedsSet(m, targetVar, step.Target, path, result);
                     if (m.IsPublic) result.Add(path + ".method", step.Method + " 는 공개 메서드다. call 을 쓴다");
                     if (m.IsStatic != step.Static) result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
                     if (m.ReadsDeltaTime && !hasMeasure)
