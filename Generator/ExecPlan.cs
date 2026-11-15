@@ -26,6 +26,8 @@ namespace Testing.Shared.Generator
         public string Op;
         public string As;
         public string Type;
+        /// <summary>create 에서 새 컴포넌트를 붙일 기존 객체 변수. 없으면 새 오브젝트에 만든다.</summary>
+        public string On;
         public string Target;
         public string Field;
         public string Method;
@@ -46,6 +48,9 @@ namespace Testing.Shared.Generator
         public string ExpectedMinusDt;
         public double? Tolerance;
         public string Evidence;
+
+        /// <summary>assume 에서 준비 상태를 확인하는 이유(선택).</summary>
+        public string Why;
     }
 
     public sealed class PlanCase
@@ -74,7 +79,10 @@ namespace Testing.Shared.Generator
     public static class ExecPlanValidator
     {
         /// <summary>허용된 동작 어휘. 여기에 없는 op 는 거부한다.</summary>
-        public static readonly string[] Ops = { "create", "setField", "call", "invokePrivate", "measureDt", "expectLog", "expect" };
+        public static readonly string[] Ops = { "create", "awake", "setField", "call", "invokePrivate", "measureDt", "expectLog", "assume", "expect" };
+
+        /// <summary>한 case 의 assume 상한. 검증을 assume 로 바꿔 시험이 실패하지 않게 만드는 일을 막는다.</summary>
+        public const int MaxAssumes = 4;
 
         public static readonly string[] Patterns = { "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8" };
 
@@ -204,6 +212,9 @@ namespace Testing.Shared.Generator
                 var step = ValidateStep(steps[i], sp, catalog, vars, corpus, hasMeasure, result, c);
                 if (step == null) continue;
 
+                if (step.Op == "assume" && expectCount > 0)
+                    result.Add(sp, "assume 는 준비 단계 확인용이라 첫 expect 보다 앞에 둔다. 검증하려는 결과는 expect 로 쓴다");
+
                 pc.Steps.Add(step);
                 counts[step.Op] = (counts.TryGetValue(step.Op, out var n) ? n : 0) + 1;
                 if (step.Op == "measureDt") hasMeasure = true;
@@ -211,6 +222,8 @@ namespace Testing.Shared.Generator
             }
 
             if (expectCount == 0) result.Add(path + ".steps", "검증(expect)이 하나도 없다");
+            if (counts.TryGetValue("assume", out var assumeCount) && assumeCount > MaxAssumes)
+                result.Add(path + ".steps", "assume 는 한 case 에 " + MaxAssumes + "개까지만 쓴다. 준비 확인이 검증을 대신하면 안 된다");
 
             string[] needs = null;
             switch (pc.Pattern)
@@ -259,6 +272,7 @@ namespace Testing.Shared.Generator
             switch (op)
             {
                 case "create": return ValidateCreate(obj, path, catalog, vars, step, result, c);
+                case "awake": return ValidateAwake(obj, path, catalog, vars, step, result, c);
                 case "setField": return ValidateSetField(obj, path, catalog, vars, step, result, c);
                 case "call": return ValidateCall(obj, path, catalog, vars, step, result, c);
                 case "invokePrivate": return ValidateInvokePrivate(obj, path, catalog, vars, hasMeasure, step, result, c);
@@ -274,6 +288,7 @@ namespace Testing.Shared.Generator
                     if (step.LogLevel != null && step.LogLevel != "Error" && step.LogLevel != "Warning" && step.LogLevel != "Log")
                         result.Add(path + ".level", "Error, Warning, Log 중 하나여야 한다");
                     return step;
+                case "assume": return ValidateExpect(obj, path, catalog, vars, corpus, step, result, c);
                 default: return ValidateExpect(obj, path, catalog, vars, corpus, step, result, c);
             }
         }
@@ -281,7 +296,7 @@ namespace Testing.Shared.Generator
         private static PlanStep ValidateCreate(Dictionary<string, object> obj, string path, ApiCatalog catalog,
             Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
         {
-            if (c.Object(obj, path, new[] { "op", "as", "type" }, new[] { "fields" }) == null) return null;
+            if (c.Object(obj, path, new[] { "op", "as", "type" }, new[] { "fields", "on" }) == null) return null;
             step.As = c.String(obj, "as", path);
             step.Type = c.String(obj, "type", path);
 
@@ -290,6 +305,20 @@ namespace Testing.Shared.Generator
             {
                 if (cls == null) result.Add(path + ".type", "카탈로그에 없는 클래스다: " + step.Type);
                 else if (!cls.IsCreatable) result.Add(path + ".type", step.Type + " 는 직접 만들 수 없는 종류(" + cls.Kind + ")다. 구체 클래스를 쓴다");
+            }
+
+            if (obj.ContainsKey("on"))
+            {
+                step.On = c.String(obj, "on", path);
+                if (cls != null && cls.Kind != "component")
+                    result.Add(path + ".on", step.Type + " 는 컴포넌트가 아니라 다른 오브젝트에 붙일 수 없다");
+                var host = RequireObject(vars, step.On, path + ".on", result);
+                if (host != null)
+                {
+                    var hostCls = catalog.Get(host.ClassName);
+                    if (hostCls != null && hostCls.Kind != "component")
+                        result.Add(path + ".on", step.On + " 는 컴포넌트 변수가 아니다(" + hostCls.Kind + ")");
+                }
             }
 
             if (obj.TryGetValue("fields", out var fv))
@@ -311,6 +340,30 @@ namespace Testing.Shared.Generator
             }
 
             Define(vars, step.As, new Var { Kind = "object", ClassName = step.Type }, path + ".as", result);
+            return step;
+        }
+
+        private static PlanStep ValidateAwake(Dictionary<string, object> obj, string path, ApiCatalog catalog,
+            Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
+        {
+            if (c.Object(obj, path, new[] { "op", "target" }, new string[0]) == null) return null;
+            step.Target = c.String(obj, "target", path);
+
+            var v = RequireObject(vars, step.Target, path + ".target", result);
+            if (v == null) return step;
+
+            var cls = catalog.Get(v.ClassName);
+            if (cls != null && cls.Kind != "component")
+            {
+                result.Add(path + ".target", step.Target + " 는 컴포넌트가 아니라 Awake 를 실행할 수 없다(" + cls.Kind + ")");
+                return step;
+            }
+
+            // 카탈로그가 수명주기를 밝힌 클래스는 Awake/OnEnable 이 있을 때만 쓸 수 있다. 밝히지 않았으면(null) 막지 않는다.
+            var lifecycle = catalog.LifecycleOf(v.ClassName);
+            if (lifecycle != null && !lifecycle.Contains("Awake") && !lifecycle.Contains("OnEnable"))
+                result.Add(path + ".target", v.ClassName + " 는 카탈로그에 Awake/OnEnable 이 없다. awake 단계가 필요 없다");
+
             return step;
         }
 
@@ -416,7 +469,12 @@ namespace Testing.Shared.Generator
         private static PlanStep ValidateExpect(Dictionary<string, object> obj, string path, ApiCatalog catalog,
             Dictionary<string, Var> vars, string corpus, PlanStep step, ValidationResult result, Checker c)
         {
-            if (c.Object(obj, path, new[] { "op", "actual", "is", "evidence" }, new[] { "expected", "expectedMinus", "tolerance" }) == null) return null;
+            var isAssume = step.Op == "assume";
+            var required = isAssume ? new[] { "op", "actual", "is" } : new[] { "op", "actual", "is", "evidence" };
+            var optional = isAssume
+                ? new[] { "expected", "expectedMinus", "tolerance", "why" }
+                : new[] { "expected", "expectedMinus", "tolerance" };
+            if (c.Object(obj, path, required, optional) == null) return null;
 
             var actual = c.Object(obj["actual"], path + ".actual", new[] { "target" }, new[] { "member" });
             if (actual != null)
@@ -480,6 +538,13 @@ namespace Testing.Shared.Generator
                 if (step.Is != "approx") result.Add(path + ".tolerance", "approx 에서만 쓸 수 있다");
                 if (tv is double t && t >= 0) step.Tolerance = t;
                 else result.Add(path + ".tolerance", "0 이상의 숫자여야 한다");
+            }
+
+            if (isAssume)
+            {
+                // 준비 확인은 명세 인용이 필요 없다. 이유만 짧게 받는다.
+                if (obj.ContainsKey("why")) step.Why = c.String(obj, "why", path, 3);
+                return step;
             }
 
             step.Evidence = c.String(obj, "evidence", path, 3);

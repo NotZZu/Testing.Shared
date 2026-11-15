@@ -140,6 +140,8 @@ namespace Testing.Shared.Generator
                     var cls = catalog.Get(s.Type);
                     if (cls.Kind == "scriptable")
                         sb.Append(I).Append("var ").Append(s.As).Append(" = GenHelpers.Scriptable<").Append(s.Type).Append(">();\n");
+                    else if (s.On != null)
+                        sb.Append(I).Append("var ").Append(s.As).Append(" = GenHelpers.AddTo<").Append(s.Type).Append(">(").Append(s.On).Append(");\n");
                     else
                         sb.Append(I).Append("var ").Append(s.As).Append(" = GenHelpers.Component<").Append(s.Type).Append(">(").Append(Literal(s.As)).Append(");\n");
 
@@ -147,6 +149,10 @@ namespace Testing.Shared.Generator
                         sb.Append(I).Append("GenHelpers.SetMember(").Append(s.As).Append(", ").Append(Literal(kv.Key)).Append(", ").Append(Value(kv.Value)).Append(");\n");
                     break;
                 }
+
+                case "awake":
+                    sb.Append(I).Append("GenHelpers.Awake(").Append(s.Target).Append(");\n");
+                    break;
 
                 case "setField":
                     sb.Append(I).Append("GenHelpers.SetField(").Append(s.Target).Append(", ").Append(Literal(s.Field)).Append(", ").Append(Value(s.Value)).Append(");\n");
@@ -181,6 +187,7 @@ namespace Testing.Shared.Generator
                     sb.Append(I).Append("LogAssert.Expect(LogType.").Append(s.LogLevel ?? "Error").Append(", new Regex(").Append(Literal(s.LogPattern)).Append("));\n");
                     break;
 
+                case "assume":
                 case "expect":
                     RenderExpect(sb, s, I);
                     break;
@@ -212,8 +219,11 @@ namespace Testing.Shared.Generator
             }
 
             // NUnit 이 메시지를 서식 문자열로 해석하지 않도록 중괄호를 뺀다.
-            var message = "근거: " + OneLine(s.Evidence ?? "").Replace("{", "(").Replace("}", ")");
-            sb.Append(indent).Append("Assert.That(").Append(actual).Append(", ").Append(constraint).Append(", ").Append(Literal(message)).Append(");\n");
+            var isAssume = s.Op == "assume";
+            var message = isAssume
+                ? "준비 단계 확인 실패(검증 대상이 아니라 시험 준비가 잘못됨)" + (string.IsNullOrEmpty(s.Why) ? "" : ": " + OneLine(s.Why).Replace("{", "(").Replace("}", ")"))
+                : "근거: " + OneLine(s.Evidence ?? "").Replace("{", "(").Replace("}", ")");
+            sb.Append(indent).Append(isAssume ? "Assume.That(" : "Assert.That(").Append(actual).Append(", ").Append(constraint).Append(", ").Append(Literal(message)).Append(");\n");
         }
 
         // ---------------------------------------------------------------- 값

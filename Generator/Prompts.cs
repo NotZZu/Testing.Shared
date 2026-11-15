@@ -59,13 +59,16 @@ namespace Testing.Shared.Generator
 testCases 는 1~8개다.";
 
         private const string OpGuide =
-@"동작 어휘(이 일곱 가지 외에는 쓸 수 없다)
+@"동작 어휘(이 아홉 가지 외에는 쓸 수 없다)
 - create: {""op"":""create"",""as"":""변수"",""type"":""클래스"",""fields"":{""공개필드"":값}}  클래스의 객체를 만든다. fields 는 선택이고 공개 필드·프로퍼티만 쓴다.
+  컴포넌트를 이미 만든 객체와 같은 오브젝트에 붙이려면 ""on"":""기존 변수"" 를 더한다. 같은 오브젝트에 있어야 서로를 찾는 컴포넌트에 쓴다.
+- awake: {""op"":""awake"",""target"":""변수""}  Unity 가 오브젝트를 시작할 때 부르는 초기화(Awake, OnEnable)를 실행한다. 카탈로그에 '수명주기'가 적힌 클래스에 쓴다.
 - setField: {""op"":""setField"",""target"":""변수"",""field"":""필드"",""value"":값}  카탈로그의 '주입 가능 필드'에 있는 비공개 필드에 값을 넣는다.
 - call: {""op"":""call"",""target"":""변수"",""method"":""메서드"",""args"":[값],""as"":""결과변수""}  공개 메서드를 부른다. static 이면 target 대신 ""static"":true, ""type"":""클래스""를 쓴다. as 는 선택.
 - invokePrivate: call 과 같은 모양이다. 비공개 메서드를 부를 때 쓴다.
 - measureDt: {""op"":""measureDt"",""as"":""dt""}  Time.deltaTime 을 읽는다. Time.deltaTime 을 읽는 메서드를 부르기 전에 반드시 먼저 둔다.
 - expectLog: {""op"":""expectLog"",""pattern"":""정규식"",""level"":""Error""}  시험 중 나올 것으로 예상되는 로그를 등록한다.
+- assume: {""op"":""assume"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""why"":""확인하는 이유""}  시험 준비가 제대로 됐는지 확인한다. 검증 대상이 아니므로 evidence 는 없고, 어긋나면 시험은 실패가 아니라 '준비 오류'로 표시된다. 첫 expect 보다 앞에만 두고 case 당 4개까지 쓴다. 비교와 값은 expect 와 같다.
 - expect: {""op"":""expect"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""tolerance"":수,""evidence"":""근거""}
   비교는 equal, notEqual, approx, greater, less, greaterOrEqual, lessOrEqual, true, false, null, notNull 이다.
   true, false, null, notNull 에는 expected 를 쓰지 않는다. approx 에서만 tolerance 를 쓴다.
@@ -73,7 +76,13 @@ testCases 는 1~8개다.";
   evidence 는 요구사항 표 또는 TC 설계의 evidence.quote 에서 글자 그대로 복사한다. 모든 expect 에 필요하다.
 
 값은 숫자, 문자열, 불리언, {""ref"":""변수"",""member"":""공개 멤버""}, {""vec3"":[x,y,z]}, {""enum"":""형식"",""name"":""값""} 중 하나다.
-변수 이름은 소문자로 시작하는 영문·숫자이고 C# 예약어는 쓸 수 없다. 변수는 만든 뒤에만 쓸 수 있다.";
+변수 이름은 소문자로 시작하는 영문·숫자이고 C# 예약어는 쓸 수 없다. 변수는 만든 뒤에만 쓸 수 있다.
+
+EditMode 시험 준비 규칙
+- Unity 는 EditMode 에서 Awake, Start 같은 시작 함수를 자동으로 부르지 않는다. 시작 함수에서 GetComponent 등으로 채우는 필드는 비어 있다. 카탈로그에 '수명주기'가 있으면 필요한 컴포넌트를 create 의 on 으로 같은 오브젝트에 먼저 붙이고 awake 로 초기화한다. 초기화 대신 setField 로 직접 넣을 수 있는 필드는 카탈로그의 주입 가능 필드를 따른다.
+- 데이터 객체는 만들면 모든 값이 기본값(0, None, null, 빈 문자열)이다. 코드가 기본값을 거부할 수 있으므로 시험이 의존하는 값은 모두 직접 정하고, 카탈로그 설명에 적힌 조건이 있으면 따른다.
+- 준비에 쓴 호출이 성공했는지 assume 로 확인한다. 불리언을 돌려주는 호출(담기, 놓기, 추가하기 등)은 as 로 결과를 받아 true 인지 assume 한다. 준비가 어긋난 시험이 결함처럼 보이면 안 된다.
+- assume 로 검증하려는 결과를 대신 확인하지 않는다. 명세의 기대 결과는 반드시 expect 로 쓴다.";
 
         private const string FormatExample =
 @"형식 예시(가상의 클래스이며 내용을 따라 하지 말고 모양만 참고한다)

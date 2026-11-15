@@ -39,6 +39,17 @@ namespace Testing.Shared.Generator
         public List<CatalogField> Inject = new List<CatalogField>();
         public List<string> Risks = new List<string>();
 
+        /// <summary>
+        /// 만들면 자동으로 같이 붙는 컴포넌트(RequireComponent). 없으면 빈 목록.
+        /// </summary>
+        public List<string> Requires = new List<string>();
+
+        /// <summary>
+        /// 클래스가 정의한 수명주기 메서드(Awake, OnEnable 등). null 이면 카탈로그가 알려 주지 않는 것이고,
+        /// 빈 목록이면 '없다'고 밝힌 것이다.
+        /// </summary>
+        public List<string> Lifecycle;
+
         /// <summary>시험 코드에서 직접 만들 수 있는 종류인가.</summary>
         public bool IsCreatable => Kind == "component" || Kind == "scriptable";
     }
@@ -108,6 +119,12 @@ namespace Testing.Shared.Generator
                     }
                 }
 
+                if (o.TryGetValue("requires", out var rq) && rq is List<object> requireList)
+                    c.Requires.AddRange(requireList.OfType<string>());
+
+                if (o.TryGetValue("lifecycle", out var lc) && lc is List<object> lifecycleList)
+                    c.Lifecycle = lifecycleList.OfType<string>().ToList();
+
                 if (o.TryGetValue("risks", out var rk) && rk is List<object> riskList)
                     c.Risks.AddRange(riskList.OfType<string>());
 
@@ -154,6 +171,22 @@ namespace Testing.Shared.Generator
             return null;
         }
 
+        /// <summary>
+        /// 클래스 사슬이 밝힌 수명주기 메서드 합집합. 사슬의 어느 클래스도 lifecycle 을 밝히지 않았으면 null(알 수 없음).
+        /// </summary>
+        public IReadOnlyCollection<string> LifecycleOf(string className)
+        {
+            HashSet<string> set = null;
+            foreach (var c in Chain(className))
+            {
+                if (c.Lifecycle == null) continue;
+                if (set == null) set = new HashSet<string>();
+                foreach (var m in c.Lifecycle) set.Add(m);
+            }
+
+            return set;
+        }
+
         public CatalogField FindInjectField(string className, string name)
         {
             foreach (var c in Chain(className))
@@ -176,6 +209,11 @@ namespace Testing.Shared.Generator
                     if (!string.IsNullOrEmpty(c.BaseClass) && Has(c.BaseClass)) sb.Append(", 기본 클래스 ").Append(c.BaseClass);
                     sb.Append(")\n");
                     if (!string.IsNullOrEmpty(c.Create)) sb.Append("생성: ").Append(c.Create).Append('\n');
+                    if (c.Requires.Count > 0)
+                        sb.Append("함께 붙는 컴포넌트(RequireComponent): ").Append(string.Join(", ", c.Requires)).Append('\n');
+                    if (c.Lifecycle != null && c.Lifecycle.Count > 0)
+                        sb.Append("수명주기: ").Append(string.Join(", ", c.Lifecycle))
+                          .Append(" — EditMode 에서는 자동으로 불리지 않는다. 필요한 컴포넌트를 create 의 on 으로 같은 오브젝트에 붙인 뒤 awake 단계로 실행한다\n");
 
                     foreach (var f in c.Inject)
                     {
