@@ -50,6 +50,15 @@ namespace Testing.Shared.Generator
         /// </summary>
         public List<string> Lifecycle;
 
+        /// <summary>
+        /// 수명주기(Awake 등)가 실행될 때 같은 오브젝트에 있어야 하는 형식(클래스나 인터페이스 이름).
+        /// 없으면 빈 목록. 이것이 빠진 채 awake 하면 게임 코드가 오류 로그를 남기거나 예외를 던진다.
+        /// </summary>
+        public List<string> Needs = new List<string>();
+
+        /// <summary>이 클래스가 구현하는 인터페이스 이름. needs 를 채울 수 있는 구현을 찾는 데 쓴다.</summary>
+        public List<string> Implements = new List<string>();
+
         /// <summary>시험 코드에서 직접 만들 수 있는 종류인가.</summary>
         public bool IsCreatable => Kind == "component" || Kind == "scriptable";
     }
@@ -62,6 +71,13 @@ namespace Testing.Shared.Generator
     {
         private readonly Dictionary<string, CatalogClass> _classes = new Dictionary<string, CatalogClass>();
         private readonly Dictionary<string, string> _enumNamespaces = new Dictionary<string, string>();
+        private readonly Dictionary<string, List<string>> _enumValues = new Dictionary<string, List<string>>();
+
+        /// <summary>
+        /// 열거형이 가진 값 이름 집합. 카탈로그가 값 목록(values)을 밝히지 않았으면 null(알 수 없음 — 막지 않는다).
+        /// </summary>
+        public IReadOnlyCollection<string> EnumValues(string enumName) =>
+            enumName != null && _enumValues.TryGetValue(enumName, out var set) ? set : null;
 
         /// <summary>열거형 이름의 네임스페이스. 카탈로그 enums 에 없으면 null.</summary>
         public string EnumNamespace(string enumName) => enumName != null && _enumNamespaces.TryGetValue(enumName, out var ns) ? ns : null;
@@ -125,6 +141,12 @@ namespace Testing.Shared.Generator
                 if (o.TryGetValue("lifecycle", out var lc) && lc is List<object> lifecycleList)
                     c.Lifecycle = lifecycleList.OfType<string>().ToList();
 
+                if (o.TryGetValue("needs", out var nd) && nd is List<object> needList)
+                    c.Needs.AddRange(needList.OfType<string>());
+
+                if (o.TryGetValue("implements", out var im) && im is List<object> implList)
+                    c.Implements.AddRange(implList.OfType<string>());
+
                 if (o.TryGetValue("risks", out var rk) && rk is List<object> riskList)
                     c.Risks.AddRange(riskList.OfType<string>());
 
@@ -138,6 +160,8 @@ namespace Testing.Shared.Generator
                     var name = Str(eo, "name");
                     var ns = Str(eo, "namespace");
                     if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(ns)) catalog._enumNamespaces[name] = ns;
+                    if (!string.IsNullOrEmpty(name) && eo.TryGetValue("values", out var ev) && ev is List<object> valueList)
+                        catalog._enumValues[name] = valueList.OfType<string>().ToList();
                 }
             }
 
@@ -187,6 +211,34 @@ namespace Testing.Shared.Generator
             return set;
         }
 
+        /// <summary>
+        /// 클래스 하나가 오브젝트에 있을 때 함께 있다고 볼 수 있는 형식 이름 집합:
+        /// 자기 자신, 기본 클래스 사슬, 구현하는 인터페이스, RequireComponent 로 자동 부착되는 클래스(재귀).
+        /// </summary>
+        public void CollectProvided(string className, HashSet<string> into)
+        {
+            foreach (var c in Chain(className))
+            {
+                if (!into.Add(c.Name))
+                    continue;
+                foreach (var i in c.Implements) into.Add(i);
+                foreach (var r in c.Requires) CollectProvided(r, into);
+            }
+
+            // 카탈로그에 없는 이름(예: 엔진 클래스)도 이름 그대로는 있다고 본다.
+            into.Add(className);
+        }
+
+        /// <summary>클래스 사슬이 밝힌 needs 의 합집합.</summary>
+        public IReadOnlyCollection<string> NeedsOf(string className)
+        {
+            var set = new List<string>();
+            foreach (var c in Chain(className))
+                foreach (var n in c.Needs)
+                    if (!set.Contains(n)) set.Add(n);
+            return set;
+        }
+
         public CatalogField FindInjectField(string className, string name)
         {
             foreach (var c in Chain(className))
@@ -211,6 +263,11 @@ namespace Testing.Shared.Generator
                     if (!string.IsNullOrEmpty(c.Create)) sb.Append("생성: ").Append(c.Create).Append('\n');
                     if (c.Requires.Count > 0)
                         sb.Append("함께 붙는 컴포넌트(RequireComponent): ").Append(string.Join(", ", c.Requires)).Append('\n');
+                    if (c.Implements.Count > 0)
+                        sb.Append("구현하는 인터페이스: ").Append(string.Join(", ", c.Implements)).Append('\n');
+                    if (c.Needs.Count > 0)
+                        sb.Append("awake 전에 같은 오브젝트에 있어야 하는 형식(needs): ").Append(string.Join(", ", c.Needs))
+                          .Append(" — 이것을 구현한 클래스를 create 의 on 으로 먼저 붙이지 않고 awake 하면 게임 코드가 오류를 낸다\n");
                     if (c.Lifecycle != null && c.Lifecycle.Count > 0)
                         sb.Append("수명주기: ").Append(string.Join(", ", c.Lifecycle))
                           .Append(" — EditMode 에서는 자동으로 불리지 않는다. 필요한 컴포넌트를 create 의 on 으로 같은 오브젝트에 붙인 뒤 awake 단계로 실행한다\n");
@@ -235,6 +292,13 @@ namespace Testing.Shared.Generator
 
                     sb.Append('\n');
                 }
+            }
+
+            if (_enumValues.Count > 0)
+            {
+                sb.Append("## 열거형 값(이 이름만 쓴다)\n");
+                foreach (var kv in _enumValues.OrderBy(k => k.Key, StringComparer.Ordinal))
+                    sb.Append(kv.Key).Append(": ").Append(string.Join(", ", kv.Value)).Append('\n');
             }
 
             return sb.ToString();

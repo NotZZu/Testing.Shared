@@ -110,6 +110,17 @@ namespace Testing.Shared.Generator
         {
             public string Kind;       // object | dt | result
             public string ClassName;  // object 일 때
+            public string Group;      // 같은 게임 오브젝트에 붙은 컴포넌트 변수들의 묶음 이름(첫 변수 이름)
+        }
+
+        /// <summary>같은 오브젝트(Group)에 지금까지 붙은 형식 이름 전체(RequireComponent 자동 부착, 기본 클래스, 인터페이스 포함).</summary>
+        private static HashSet<string> ProvidedOnGroup(Dictionary<string, Var> vars, string group, ApiCatalog catalog)
+        {
+            var set = new HashSet<string>();
+            foreach (var v in vars.Values)
+                if (v.Kind == "object" && v.Group == group && v.ClassName != null)
+                    catalog.CollectProvided(v.ClassName, set);
+            return set;
         }
 
         public static ValidationResult Validate(object json, string expectedRequirementId, int designCount,
@@ -301,6 +312,7 @@ namespace Testing.Shared.Generator
             step.Type = c.String(obj, "type", path);
 
             var cls = catalog.Get(step.Type);
+            string hostGroup = null;
             if (step.Type != null)
             {
                 if (cls == null) result.Add(path + ".type", "카탈로그에 없는 클래스다: " + step.Type);
@@ -318,6 +330,19 @@ namespace Testing.Shared.Generator
                     var hostCls = catalog.Get(host.ClassName);
                     if (hostCls != null && hostCls.Kind != "component")
                         result.Add(path + ".on", step.On + " 는 컴포넌트 변수가 아니다(" + hostCls.Kind + ")");
+                    else
+                    {
+                        hostGroup = host.Group ?? step.On;
+
+                        // 같은 형식이 이미 그 오브젝트에 있으면 또 붙이지 않는다. RequireComponent 로 자동 부착된 것도 포함한다.
+                        if (step.Type != null && cls != null)
+                        {
+                            var already = ProvidedOnGroup(vars, hostGroup, catalog);
+                            if (already.Contains(step.Type))
+                                result.Add(path + ".type", step.Type + " 는 " + step.On + " 가 있는 오브젝트에 이미 붙어 있다(직접 붙였거나 RequireComponent 로 자동 부착됨). "
+                                    + "또 붙이지 않는다. 그 컴포넌트를 변수로 쓰려면 먼저 그것을 만들고, 이어서 본체를 그 변수에 on 으로 붙인다");
+                        }
+                    }
                 }
             }
 
@@ -339,7 +364,7 @@ namespace Testing.Shared.Generator
                 }
             }
 
-            Define(vars, step.As, new Var { Kind = "object", ClassName = step.Type }, path + ".as", result);
+            Define(vars, step.As, new Var { Kind = "object", ClassName = step.Type, Group = hostGroup ?? step.As }, path + ".as", result);
             return step;
         }
 
@@ -363,6 +388,21 @@ namespace Testing.Shared.Generator
             var lifecycle = catalog.LifecycleOf(v.ClassName);
             if (lifecycle != null && !lifecycle.Contains("Awake") && !lifecycle.Contains("OnEnable"))
                 result.Add(path + ".target", v.ClassName + " 는 카탈로그에 Awake/OnEnable 이 없다. awake 단계가 필요 없다");
+
+            // needs: awake 전에 같은 오브젝트에 있어야 하는 형식. 없으면 게임 코드가 오류 로그를 남기거나 예외를 던진다.
+            var needs = catalog.NeedsOf(v.ClassName);
+            if (needs.Count > 0)
+            {
+                var provided = ProvidedOnGroup(vars, v.Group ?? step.Target, catalog);
+                foreach (var need in needs)
+                {
+                    if (provided.Contains(need)) continue;
+                    var impls = catalog.Classes.Where(k => k.IsCreatable && (k.Name == need || k.Implements.Contains(need))).Select(k => k.Name).ToList();
+                    result.Add(path + ".target", v.ClassName + " 의 Awake 는 같은 오브젝트에 " + need + " 가 있어야 한다. 이 awake 앞에서 "
+                        + step.Target + " 에 붙이지 않았다" + (impls.Count > 0 ? ". 붙일 수 있는 클래스: " + string.Join(", ", impls) : "")
+                        + ". create 의 on 으로 " + step.Target + " 에 먼저 붙인다(필드를 setField 로 넣는 것으로는 Awake 가 실행될 때의 검사를 피할 수 없다)");
+                }
+            }
 
             return step;
         }
@@ -684,6 +724,12 @@ namespace Testing.Shared.Generator
                 var en = c.String(o, "name", path);
                 if (et != null && !MemberRe.IsMatch(et)) result.Add(path + ".enum", "형식 이름이 아니다");
                 if (en != null && !MemberRe.IsMatch(en)) result.Add(path + ".name", "열거형 값 이름이 아니다");
+                if (et != null && en != null)
+                {
+                    var values = catalog.EnumValues(et);
+                    if (values != null && !values.Contains(en))
+                        result.Add(path + ".name", et + " 에 " + en + " 값이 없다. 가능한 값: " + string.Join(", ", values.OrderBy(x => x, StringComparer.Ordinal)));
+                }
                 return new PlanValue { Kind = ValueKind.Enum, EnumType = et, EnumName = en };
             }
 

@@ -1,0 +1,144 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using Testing.Shared.Generator;
+
+namespace Testing.Shared.Generator.Tests
+{
+    /// <summary>
+    /// 계획 검증기의 사전 차단 규칙: 열거형 값 이름, awake 의 needs, 이미 붙은 컴포넌트 중복 부착.
+    /// 프로젝트와 무관한 가상의 클래스(Dial, Gauge, Lamp, Bulb)로 만든 작은 카탈로그를 쓴다.
+    /// </summary>
+    [TestFixture]
+    public class GuardrailTests
+    {
+        // Dial: Awake 가 같은 오브젝트의 IGauge 를 요구한다. Gauge: IGauge 구현. Lamp: Bulb 를 RequireComponent 로 자동 부착.
+        const string CatalogJson = @"{
+  ""enums"": [ { ""name"": ""Mode"", ""namespace"": ""Demo.Core"", ""values"": [""Off"", ""Dim"", ""Full""] },
+               { ""name"": ""Unlisted"", ""namespace"": ""Demo.Core"" } ],
+  ""classes"": [
+  { ""class"": ""Dial"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
+    ""lifecycle"": [""Awake""], ""needs"": [""IGauge""],
+    ""members"": [ { ""name"": ""Value"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
+                { ""name"": ""Spin"", ""memberKind"": ""method"", ""signature"": ""void Spin()"", ""visibility"": ""public"" } ] },
+  { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""] },
+  { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
+    ""requires"": [""Bulb""], ""lifecycle"": [""Awake""],
+    ""members"": [ { ""name"": ""Level"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" } ] },
+  { ""class"": ""Bulb"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""lifecycle"": [] },
+  { ""class"": ""Preset"", ""namespace"": ""Demo.Data"", ""kind"": ""scriptable"", ""baseClass"": ""ScriptableObject"",
+    ""members"": [ { ""name"": ""Mode"", ""memberKind"": ""field"", ""signature"": ""Mode"", ""visibility"": ""public"" } ] }
+] }";
+
+        const string Corpus = "다이얼 값은 3 이다";
+        const string Quote = "값은 3 이다";
+
+        static ApiCatalog Catalog() => ApiCatalog.FromJson(Json.Parse(CatalogJson));
+
+        static string Plan(params string[] steps) =>
+            @"{ ""requirementId"": ""FR-X-001"", ""cases"": [ { ""name"": ""Case_One"", ""pattern"": ""P1"", ""designIndex"": 0, ""steps"": [" + string.Join(",", steps) + "] } ] }";
+
+        static ValidationResult Validate(string planJson) =>
+            ExecPlanValidator.Validate(Json.Parse(planJson), "FR-X-001", 1, Catalog(), Corpus, out _);
+
+        const string CreateDial = @"{ ""op"": ""create"", ""as"": ""dial"", ""type"": ""Dial"" }";
+        const string AwakeDial = @"{ ""op"": ""awake"", ""target"": ""dial"" }";
+        static readonly string ExpectValue =
+            @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Spin"", ""args"": [] }," +
+            @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""equal"", ""expected"": 3, ""evidence"": """ + Quote + @""" }";
+
+        static string EnumPreset(string name) =>
+            @"{ ""op"": ""create"", ""as"": ""p"", ""type"": ""Preset"", ""fields"": { ""Mode"": { ""enum"": ""Mode"", ""name"": """ + name + @""" } } }";
+
+        [Test]
+        public void 카탈로그에_없는_열거형_값은_거부하고_가능한_값을_알려_준다()
+        {
+            var r = Validate(Plan(EnumPreset("Blink"), CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.False);
+            var text = r.ToFeedback();
+            Assert.That(text, Does.Contain("Mode 에 Blink 값이 없다"));
+            Assert.That(text, Does.Contain("Dim"));
+        }
+
+        [Test]
+        public void 카탈로그에_있는_열거형_값은_통과한다()
+        {
+            var r = Validate(Plan(EnumPreset("Dim"), CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void 값_목록을_밝히지_않은_열거형은_막지_않는다()
+        {
+            var json = Plan(@"{ ""op"": ""create"", ""as"": ""p"", ""type"": ""Preset"", ""fields"": { ""Mode"": { ""enum"": ""Unlisted"", ""name"": ""Whatever"" } } }",
+                CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue);
+            Assert.That(Validate(json).IsValid, Is.True);
+        }
+
+        [Test]
+        public void needs_를_채우지_않고_awake_하면_거부하고_붙일_수_있는_클래스를_알려_준다()
+        {
+            var r = Validate(Plan(CreateDial, AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.False);
+            var text = r.ToFeedback();
+            Assert.That(text, Does.Contain("IGauge"));
+            Assert.That(text, Does.Contain("Gauge"));
+        }
+
+        [Test]
+        public void needs_를_따로_만든_오브젝트에_붙이면_채운_것이_아니다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.ToFeedback(), Does.Contain("Awake 는 같은 오브젝트에 IGauge"));
+        }
+
+        [Test]
+        public void needs_를_awake_뒤에_붙이면_거부한다()
+        {
+            var r = Validate(Plan(CreateDial, AwakeDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", ExpectValue));
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.ToFeedback(), Does.Contain("Awake 는 같은 오브젝트에 IGauge"));
+        }
+
+        [Test]
+        public void needs_를_on_으로_먼저_붙이면_통과한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void 짝을_먼저_만들고_본체를_거기에_붙여도_needs_를_채운_것이다()
+        {
+            var r = Validate(Plan(@"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"" }",
+                @"{ ""op"": ""create"", ""as"": ""dial"", ""type"": ""Dial"", ""on"": ""g"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void RequireComponent_로_자동_부착되는_클래스를_또_붙이면_거부한다()
+        {
+            var r = Validate(Plan(@"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"" }",
+                @"{ ""op"": ""create"", ""as"": ""bulb"", ""type"": ""Bulb"", ""on"": ""lamp"" }", CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.ToFeedback(), Does.Contain("이미 붙어 있다"));
+        }
+
+        [Test]
+        public void 요구되는_컴포넌트를_먼저_만들고_본체를_거기에_붙이는_것은_허용한다()
+        {
+            var r = Validate(Plan(@"{ ""op"": ""create"", ""as"": ""bulb"", ""type"": ""Bulb"" }",
+                @"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"", ""on"": ""bulb"" }", CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void 프롬프트에_needs_와_열거형_값이_담긴다()
+        {
+            var text = Catalog().ToPromptText(new[] { "Dial", "Gauge" });
+            Assert.That(text, Does.Contain("needs): IGauge"));
+            Assert.That(text, Does.Contain("구현하는 인터페이스: IGauge"));
+            Assert.That(text, Does.Contain("Mode: Off, Dim, Full"));
+        }
+    }
+}

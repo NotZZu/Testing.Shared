@@ -46,13 +46,13 @@ namespace Testing.Shared.Generator.Tests
         public void on_과_awake_는_같은_오브젝트에_붙이고_초기화하는_코드가_된다()
         {
             var json = Plan(CreateLamp,
-                @"{ ""op"": ""create"", ""as"": ""bulb"", ""type"": ""Bulb"", ""on"": ""lamp"" }",
+                @"{ ""op"": ""create"", ""as"": ""sensor"", ""type"": ""Sensor"", ""on"": ""lamp"" }",
                 @"{ ""op"": ""awake"", ""target"": ""lamp"" }",
                 CallTurnOn, ExpectBrightness);
             var r = Validate(json, out var plan);
             Assert.That(r.IsValid, Is.True, r.ToFeedback());
             var source = Render(plan);
-            Assert.That(source, Does.Contain("var bulb = GenHelpers.AddTo<Bulb>(lamp);"));
+            Assert.That(source, Does.Contain("var sensor = GenHelpers.AddTo<Sensor>(lamp);"));
             Assert.That(source, Does.Contain("GenHelpers.Awake(lamp);"));
         }
 
