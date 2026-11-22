@@ -127,7 +127,7 @@ namespace Testing.Shared.Triage
             }
         }
 
-        internal static string DedupeLabel(string fullName)
+        public static string DedupeLabel(string fullName)
         {
             // 같은 시험은 같은 라벨을 받아 재실행해도 이슈가 중복으로 생기지 않게 한다. 해시는 외부 의존 없이 직접 계산한다.
             uint h = 2166136261;
