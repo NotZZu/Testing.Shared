@@ -13,7 +13,9 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 | `Triage/DuplicateLookup.cs` | 중복 확인 JQL 생성(`DuplicateQueries`), Jira 검색 응답 읽기(`JiraSearchParser`), 단계별 조회(`DuplicateLookup`) |
 | `Triage/ReviewReport.cs` | 분류 결과와 중복 후보를 검토용 Markdown 으로 만드는 `ReviewReport.Render` |
 | `Triage/TriageJson.cs`, `TriageValidation.cs` | 생성기 모듈 `Json.cs`, `Validation.cs` 의 사본(모듈끼리 직접 참조하지 않기 위함) |
-| `Tools~/GeneratorCli.Tests/Tests/TriageTests.cs`, `FailureExtractorTests.cs` | 단위 시험 15건(검증기), 7건(변환기) |
+| `Tests/TriageTests.cs`, `FailureExtractorTests.cs`, `DuplicateAndReportTests.cs` | 단위 시험 15건(검증기), 7건(변환기), 10건(중복 조회와 보고서) |
+
+시험은 Unity EditMode 시험(`Tests/`)에 두어 CI 의 헤드리스 Unity 에서 실제 NUnit 으로 돌아간다. `Testing.Shared.Tests.asmdef` 가 `Testing.Shared.Triage` 를 참조한다.
 
 ## 검증 규칙
 
