@@ -52,7 +52,8 @@ namespace Testing.Shared.Triage.Cli
             var root = JsonRead.AsObject(Json.Parse(body));
             if (root != null && root.TryGetValue("issueTypes", out var it) && JsonRead.AsArray(it) is List<object> list)
                 foreach (var item in list)
-                    if (JsonRead.AsObject(item) is Dictionary<string, object> o && o.TryGetValue("name", out var n) && n is string name) names.Add(name);
+                    if (JsonRead.AsObject(item) is Dictionary<string, object> o && o.TryGetValue("name", out var n) && n is string name
+                        && !(o.TryGetValue("subtask", out var st) && st is bool sub && sub)) names.Add(name);   // 하위 작업은 상위 이슈가 필요해 제외
             return names;
         }
 

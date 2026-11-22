@@ -27,7 +27,7 @@ namespace Testing.Shared.Triage
 - suspectedCause 는 추정 원인이다. 단정하지 말고 추정임을 밝힌다.
 - duplicateOf 는 중복 후보 목록에 있는 이슈 키 중에서만 고른다. 후보에 없는 키를 쓰지 않는다. 같은 문제의 이슈가 없으면 빈 배열.
 - action 은 create(새 이슈 제안), comment(기존 이슈에 코멘트 제안), skip(조치 없음) 중 하나다. 같은 문제의 기존 이슈가 있으면 create 를 쓰지 말고 comment 나 skip 으로 하고 duplicateOf 에 그 키를 넣는다. comment 는 duplicateOf 가 비어 있으면 안 된다.
-- issueDraft 는 action 이 create 일 때만 넣는다: issueType(예: Bug), priority(예: High, Medium, Low), labels(공백 없는 문자열 배열), description(재현 상황, 실제 결과, 기대 결과, 추정 원인을 담은 설명).
+- issueDraft 는 action 이 create 일 때만 넣는다: issueType(예: Bug), priority(예: High, Medium, Low), labels(공백 없는 문자열 배열), description(재현 상황, 실제 결과, 기대 결과, 추정 원인을 담은 평문 설명. h3. 나 # 같은 서식 기호는 쓰지 않는다).
 - 한국어로 쓴다.";
 
         public static TriagePromptText Build(FailureInput failure, IList<JiraCandidate> candidates, string feedback = null)

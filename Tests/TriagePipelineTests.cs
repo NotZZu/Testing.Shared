@@ -212,6 +212,19 @@ namespace Testing.Shared.Triage.Tests
         }
 
         [Test]
+        public void 한글_이슈_유형_이름에서도_버그와_작업을_찾는다()
+        {
+            var jira = new FakeJira { IssueTypes = new List<string> { "에픽", "스토리", "버그", "작업" } };
+            var r = TriagePipeline.Run(Xml, Options(true), jira, new FakeModel { Template = Json() });
+            Assert.That(jira.LastType, Is.EqualTo("버그"));
+            Assert.That(r.Actions[0].Note.Contains("프로젝트에 없음"), Is.False);
+
+            var jira2 = new FakeJira { IssueTypes = new List<string> { "에픽", "작업" } };
+            TriagePipeline.Run(Xml, Options(true), jira2, new FakeModel { Template = Json() });
+            Assert.That(jira2.LastType, Is.EqualTo("작업"));
+        }
+
+        [Test]
         public void 같은_시험_이름은_같은_중복_방지_라벨을_받는다()
         {
             Assert.That(TriagePipeline.DedupeLabel("A.B.C"), Is.EqualTo(TriagePipeline.DedupeLabel("A.B.C")));

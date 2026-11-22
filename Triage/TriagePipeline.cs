@@ -117,7 +117,7 @@ namespace Testing.Shared.Triage
                 var type = ResolveIssueType(draft.IssueType, jira.IssueTypeNames(options.Project));
                 var created = jira.CreateIssue(options.Project, type, r.Summary, DescriptionText(item, options), Labels(item, dedupe), draft.Priority);
                 action.Type = "create"; action.Key = created; action.Url = jira.IssueUrl(created);
-                action.Note = "이슈 유형 " + type + (type != draft.IssueType ? " (초안 " + draft.IssueType + " 은 프로젝트에 없음)" : "");
+                action.Note = "이슈 유형 " + type + (!SameIssueType(type, draft.IssueType) ? " (초안 " + draft.IssueType + " 은 프로젝트에 없음)" : "");
                 return action;
             }
             catch (Exception e) when (!(e is OutOfMemoryException))
@@ -135,11 +135,24 @@ namespace Testing.Shared.Triage
             return "triage-" + h.ToString("x8");
         }
 
+        // 한글 Jira 에서는 이슈 유형 이름이 "버그", "작업" 처럼 현지화되어 있어 같은 뜻의 이름을 한 묶음으로 본다.
+        private static string TypeGroup(string name)
+        {
+            var n = (name ?? "").Trim().ToLowerInvariant();
+            if (n == "bug" || n == "버그") return "bug";
+            if (n == "task" || n == "작업" || n == "태스크") return "task";
+            if (n == "story" || n == "스토리") return "story";
+            if (n == "epic" || n == "에픽") return "epic";
+            return n;
+        }
+
+        internal static bool SameIssueType(string a, string b) => TypeGroup(a) == TypeGroup(b);
+
         internal static string ResolveIssueType(string wanted, IList<string> available)
         {
-            foreach (var n in available) if (string.Equals(n, wanted, StringComparison.OrdinalIgnoreCase)) return n;
-            foreach (var n in available) if (string.Equals(n, "Bug", StringComparison.OrdinalIgnoreCase)) return n;
-            foreach (var n in available) if (string.Equals(n, "Task", StringComparison.OrdinalIgnoreCase)) return n;
+            foreach (var n in available) if (SameIssueType(n, wanted)) return n;
+            foreach (var n in available) if (TypeGroup(n) == "bug") return n;
+            foreach (var n in available) if (TypeGroup(n) == "task") return n;
             return available.Count > 0 ? available[0] : wanted;
         }
 
