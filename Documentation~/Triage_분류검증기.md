@@ -10,6 +10,8 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 | `Triage/TriageValidator.cs` | `TriageValidator.Validate(json, context, out result)` |
 | `Triage/FailureInput.cs` | 실패 시험 1건의 입력 묶음(`FailureInput`)과 추출 결과(`FailureExtraction`). `Corpus` 가 프롬프트 본문이자 근거 인용 검사 기준 |
 | `Triage/FailureExtractor.cs` | `FailureExtractor.Extract(xml, knownDefectKeys)`: NUnit3 결과 XML 에서 실패만 추출 |
+| `Triage/DuplicateLookup.cs` | 중복 확인 JQL 생성(`DuplicateQueries`), Jira 검색 응답 읽기(`JiraSearchParser`), 단계별 조회(`DuplicateLookup`) |
+| `Triage/ReviewReport.cs` | 분류 결과와 중복 후보를 검토용 Markdown 으로 만드는 `ReviewReport.Render` |
 | `Triage/TriageJson.cs`, `TriageValidation.cs` | 생성기 모듈 `Json.cs`, `Validation.cs` 의 사본(모듈끼리 직접 참조하지 않기 위함) |
 | `Tools~/GeneratorCli.Tests/Tests/TriageTests.cs`, `FailureExtractorTests.cs` | 단위 시험 15건(검증기), 7건(변환기) |
 
@@ -39,6 +41,19 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 | 검증기 연결 | `FailureInput.ToContext(candidateKeys)` 로 `TriageContext` 를 만듦. 후보 키는 JQL 조회 뒤에 채움 |
 | 오류 | 빈 문자열, XML 아님, test-run 아님이면 `TriageInputException` |
 
+## 중복 조회와 검토 보고서
+
+| 항목 | 내용 |
+|---|---|
+| 조회 단계 | 1차 요구사항 ID 라벨의 미해결 이슈, 2차 시험 이름이 언급된 최근 180일 이슈, 3차 실패 메시지 핵심어가 같은 최근 180일 이슈 |
+| 중단 규칙 | 앞 단계에서 후보가 1건 이상 나오면 다음 단계는 조회하지 않음. 후보는 최대 10건 |
+| 안전장치 | 모든 JQL 에 프로젝트 조건 포함, 프로젝트 키는 영문, 숫자, 밑줄만 허용, 텍스트 검색어의 특수문자는 공백으로 치환 |
+| Jira 접속 | 모듈은 접속하지 않음. 호출하는 쪽이 JQL 을 받아 검색 응답 JSON 을 돌려주는 함수를 넘김(읽기 조회만 요청) |
+| 응답 읽기 | `issues[].key`, `fields.summary`, `status.name`, `labels`, `updated` 만 사용 |
+| 조회 오류 | 응답이 깨지면 `LookupResult.Error` 에 사유를 담고 해당 건 조회를 멈춤 |
+| 검토 보고서 | 요약 표, 분류 결과 표, 건별 상세(근거, 추정 원인, 이슈 초안, 중복 후보, 실행한 JQL), 분류 불가, 알려진 결함 |
+| 확인 표시 | 확신 low, 분류 unknown, 조치 create 인 건은 "필요"로 표시하고 요약에 건수를 셈 |
+
 ## 다음 단계
 
-설계서 10장 3순위: JQL 중복 조회(읽기 전용)와 검토 보고서.
+설계서 10장 4순위: 알려진 결함 2건(ROUND-008, ROUND-014)으로 분류 정확도 확인. 이어서 5순위 승인 목록 기반 Jira 반영(쓰기)은 보고서 검토 뒤에 설계.
