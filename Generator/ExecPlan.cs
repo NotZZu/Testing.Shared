@@ -112,6 +112,7 @@ namespace Testing.Shared.Generator
             public string ClassName;  // object 일 때
             public string Group;      // 같은 게임 오브젝트에 붙은 컴포넌트 변수들의 묶음 이름(첫 변수 이름)
             public HashSet<string> SetFields = new HashSet<string>(); // 지금까지 setField 로 값을 넣은 필드
+            public HashSet<string> CalledMethods = new HashSet<string>(); // 지금까지 call, invokePrivate 로 부른 메서드
         }
 
         /// <summary>같은 오브젝트(Group)에 지금까지 붙은 형식 이름 전체(RequireComponent 자동 부착, 기본 클래스, 인터페이스 포함).</summary>
@@ -382,6 +383,35 @@ namespace Testing.Shared.Generator
                         + " 값을 먼저 넣는다(awake 나 다른 필드로는 채워지지 않는다)");
         }
 
+        /// <summary>
+        /// 멤버를 읽기 전에 만들어 둬야 하는 상태(needsState)를 같은 오브젝트에서 만들었는지 본다.
+        /// 만들지 않고 expect 하면 기본 상태를 읽어 시험이 조건 미충족으로 실패하거나 우연히 통과한다.
+        /// </summary>
+        private static void CheckNeedsState(CatalogMember member, Var target, Dictionary<string, Var> vars,
+            ApiCatalog catalog, string path, ValidationResult result)
+        {
+            if (member == null || target == null || member.NeedsState.Count == 0) return;
+            foreach (var need in member.NeedsState)
+            {
+                var met = false;
+                foreach (var via in need.Via)
+                {
+                    foreach (var v in vars.Values)
+                    {
+                        if (v.Kind != "object" || v.ClassName == null || v.Group != target.Group) continue;
+                        if (v.ClassName != via.Type && !catalog.IsKindOf(v.ClassName, via.Type)) continue;
+                        if (via.Method != null && v.CalledMethods.Contains(via.Method)) met = true;
+                        if (via.Field != null && v.SetFields.Contains(via.Field)) met = true;
+                    }
+                }
+
+                if (!met)
+                    result.Add(path + ".actual.member", member.Name + " 를 읽으려면 먼저 상태를 만들어야 한다: " + need.Describe
+                        + ". expect 앞에 " + string.Join(" 또는 ", need.Via.Select(x => "같은 오브젝트의 " + x.Label))
+                        + " 단계를 둔다. 짝 컴포넌트가 자동으로 붙는 클래스면 그 컴포넌트를 create 로 먼저 만들어 변수로 잡고 본체를 on 으로 붙인다");
+            }
+        }
+
         private static PlanStep ValidateAwake(Dictionary<string, object> obj, string path, ApiCatalog catalog,
             Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
         {
@@ -476,6 +506,7 @@ namespace Testing.Shared.Generator
                     result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
 
                 if (m != null && m.MemberKind == "method") CheckNeedsSet(m, targetVar, step.Target, path, result);
+                if (targetVar != null) targetVar.CalledMethods.Add(step.Method);
             }
 
             ParseArgs(obj, path, vars, catalog, step, result, c);
@@ -517,6 +548,7 @@ namespace Testing.Shared.Generator
                 else
                 {
                     CheckNeedsSet(m, targetVar, step.Target, path, result);
+                    if (targetVar != null) targetVar.CalledMethods.Add(step.Method);
                     if (m.IsPublic) result.Add(path + ".method", step.Method + " 는 공개 메서드다. call 을 쓴다");
                     if (m.IsStatic != step.Static) result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
                     if (m.ReadsDeltaTime && !hasMeasure)
@@ -558,6 +590,7 @@ namespace Testing.Shared.Generator
                             if (m == null) result.Add(path + ".actual.member", v.ClassName + " 에 그런 멤버가 카탈로그에 없다: " + step.ActualMember);
                             else if (m.MemberKind == "method") result.Add(path + ".actual.member", "메서드는 읽을 수 없다. 프로퍼티·필드만 가능하다: " + step.ActualMember);
                             else if (!m.IsPublic) result.Add(path + ".actual.member", "공개 멤버가 아니라 읽을 수 없다: " + step.ActualMember);
+                            else if (!isAssume) CheckNeedsState(m, v, vars, catalog, path, result);
                         }
                     }
                 }
@@ -764,7 +797,14 @@ namespace Testing.Shared.Generator
                 return new PlanValue { Kind = ValueKind.NameOf, Text = t };
             }
 
-            result.Add(path, "알 수 없는 값 객체다. {ref}, {vec3}, {enum,name}, {nameof} 중 하나여야 한다");
+            if (o.ContainsKey("expectedMinus") && path.EndsWith(".expected", StringComparison.Ordinal))
+            {
+                result.Add(path, "expected 안에 expectedMinus 를 넣을 수 없다. expectedMinus 는 expected 와 같은 층의 키이고 이때 expected 는 쓰지 않는다. "
+                    + "모양: {\"op\":\"expect\",\"actual\":{...},\"is\":\"approx\",\"expectedMinus\":{\"value\":시작값,\"dt\":\"dt변수\"},\"tolerance\":수,\"evidence\":\"...\"}");
+                return null;
+            }
+
+            result.Add(path, "알 수 없는 값 객체다(받은 키: " + string.Join(", ", o.Keys) + "). {ref}, {vec3}, {enum,name}, {nameof} 중 하나여야 한다");
             return null;
         }
     }

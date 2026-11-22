@@ -19,10 +19,31 @@ namespace Testing.Shared.Generator
         /// 이 메서드가 읽는 주입 필드. 호출 전에 setField 로 값을 넣지 않으면 기본값을 읽는다.
         /// </summary>
         public List<string> NeedsSet = new List<string>();
+
+        /// <summary>
+        /// 이 멤버를 읽기 전에 만들어 둬야 하는 상태(사전조건). 각 항목은 그 상태를 만드는 호출이나 필드 주입 후보를 가진다.
+        /// 후보 중 하나도 같은 오브젝트에서 일어나지 않은 채 expect 하면 검증기가 거부한다.
+        /// </summary>
+        public List<StateNeed> NeedsState = new List<StateNeed>();
         public bool UsesPhysicsQuery;
         public string Note;
 
         public bool IsPublic => Visibility != null && Visibility.StartsWith("public", StringComparison.Ordinal);
+    }
+
+    public sealed class StateNeed
+    {
+        public string Describe;                              // 필요한 상태를 말로 설명
+        public List<StateVia> Via = new List<StateVia>();    // 이 상태를 만드는 방법(하나만 해도 충족)
+    }
+
+    public sealed class StateVia
+    {
+        public string Type;    // 같은 오브젝트에 붙은 클래스 이름
+        public string Method;  // 호출해야 하는 메서드 (Method 또는 Field 중 하나)
+        public string Field;   // setField 로 넣어야 하는 필드
+
+        public string Label => Type + "." + (Method ?? Field) + (Method != null ? " 호출" : " 주입");
     }
 
     public sealed class CatalogField
@@ -129,6 +150,17 @@ namespace Testing.Shared.Generator
                         member.Names.AddRange(Names(mo, member.Name));
                         if (mo.TryGetValue("needsSet", out var ns) && ns is List<object> needsSetList)
                             member.NeedsSet.AddRange(needsSetList.OfType<string>());
+                        if (mo.TryGetValue("needsState", out var nst) && nst is List<object> needsStateList)
+                        {
+                            foreach (var stateItem in needsStateList.OfType<Dictionary<string, object>>())
+                            {
+                                var need = new StateNeed { Describe = Str(stateItem, "describe") };
+                                if (stateItem.TryGetValue("via", out var viaObj) && viaObj is List<object> viaList)
+                                    foreach (var vo in viaList.OfType<Dictionary<string, object>>())
+                                        need.Via.Add(new StateVia { Type = Str(vo, "type"), Method = Str(vo, "method"), Field = Str(vo, "field") });
+                                if (need.Via.Count > 0) member.NeedsState.Add(need);
+                            }
+                        }
                         c.Members.Add(member);
                     }
                 }
@@ -226,6 +258,17 @@ namespace Testing.Shared.Generator
         /// 클래스 하나가 오브젝트에 있을 때 함께 있다고 볼 수 있는 형식 이름 집합:
         /// 자기 자신, 기본 클래스 사슬, 구현하는 인터페이스, RequireComponent 로 자동 부착되는 클래스(재귀).
         /// </summary>
+        /// <summary>className 이 typeName 이거나 그 하위 클래스, 구현체인지 본다(RequireComponent 로 붙는 짝은 포함하지 않는다).</summary>
+        public bool IsKindOf(string className, string typeName)
+        {
+            foreach (var c in Chain(className))
+            {
+                if (c.Name == typeName || c.Implements.Contains(typeName)) return true;
+            }
+
+            return false;
+        }
+
         public void CollectProvided(string className, HashSet<string> into)
         {
             foreach (var c in Chain(className))
@@ -317,6 +360,9 @@ namespace Testing.Shared.Generator
                         else if (m.Signature != string.Join("/", m.Names)) sb.Append("  ").Append(m.Signature);
                         if (m.ReadsDeltaTime) sb.Append("  (Time.deltaTime 을 읽음: 호출 전에 measureDt)");
                         if (m.NeedsSet.Count > 0) sb.Append("  (호출 전에 setField 로 ").Append(string.Join(", ", m.NeedsSet)).Append(" 를 넣어야 함)");
+                        foreach (var need in m.NeedsState)
+                            sb.Append("  (읽기 전에 필요: ").Append(need.Describe).Append(" — ")
+                              .Append(string.Join(" 또는 ", need.Via.Select(x => x.Label))).Append(")");
                         if (!string.IsNullOrEmpty(m.Note)) sb.Append(" — ").Append(m.Note);
                         sb.Append('\n');
                     }

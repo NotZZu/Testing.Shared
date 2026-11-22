@@ -72,7 +72,8 @@ testCases 는 1~8개다.";
 - expect: {""op"":""expect"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""tolerance"":수,""evidence"":""근거""}
   비교는 equal, notEqual, approx, greater, less, greaterOrEqual, lessOrEqual, true, false, null, notNull 이다.
   true, false, null, notNull 에는 expected 를 쓰지 않는다. approx 에서만 tolerance 를 쓴다.
-  시간에 따라 줄어드는 값은 expected 대신 {""expectedMinus"":{""value"":시작값,""dt"":""dt변수""}} 로 '시작값 - dt' 를 기대값으로 쓴다.
+  시간에 따라 줄어드는 값은 expected 를 쓰지 않고, 같은 expect 단계에 expectedMinus 키를 둔다. expected 안에 넣지 않는다. 기대값은 '시작값 - dt' 이고 equal, approx 에서만 쓴다.
+  모양: {""op"":""expect"",""actual"":{""target"":""변수"",""member"":""멤버""},""is"":""approx"",""expectedMinus"":{""value"":시작값,""dt"":""dt변수""},""tolerance"":수,""evidence"":""근거""}
   evidence 는 요구사항 표 또는 TC 설계의 evidence.quote 에서 글자 그대로 복사한다. 모든 expect 에 필요하다.
 
 값은 숫자, 문자열, 불리언, {""ref"":""변수"",""member"":""공개 멤버""}, {""vec3"":[x,y,z]}, {""enum"":""형식"",""name"":""값""} 중 하나다.
@@ -87,7 +88,8 @@ EditMode 시험 준비 규칙
 - 카탈로그에 '함께 붙는 컴포넌트(RequireComponent)'로 적힌 클래스는 만들 때 자동으로 붙는다. on 으로 또 붙이지 않는다.
 - 열거형은 카탈로그의 '열거형 값'에 적힌 이름만 쓴다. 비슷해 보이는 이름을 추측하지 않는다. 맞는 값이 없으면 그 TC 는 변환 불가로 둔다.
 - 카탈로그에 '(호출 전에 setField 로 … 를 넣어야 함)' 이 적힌 메서드는 그 필드를 먼저 setField 로 넣고 부른다. 넣지 않으면 메서드가 기본값을 읽어 시험이 우연히 통과하거나 엉뚱하게 실패한다.
-- 비공개 필드를 setField 로 만드는 것은 공개 입력이나 호출 순서로 그 상태에 닿을 수 없을 때만 쓴다. 클래스가 스스로 지키는 조건(한 번 정해지면 바뀌지 않는 값, 같은 시점에 함께 바뀌는 값 등)을 깨는 조합은 주입하지 않는다. 그런 상태는 실제로 생길 수 없으므로 시험이 실패해도 결함이 아니다. 만들 수 없는 상태가 필요한 TC 는 변환 불가로 둔다.";
+- 비공개 필드를 setField 로 만드는 것은 공개 입력이나 호출 순서로 그 상태에 닿을 수 없을 때만 쓴다. 클래스가 스스로 지키는 조건(한 번 정해지면 바뀌지 않는 값, 같은 시점에 함께 바뀌는 값 등)을 깨는 조합은 주입하지 않는다. 그런 상태는 실제로 생길 수 없으므로 시험이 실패해도 결함이 아니다. 만들 수 없는 상태가 필요한 TC 는 변환 불가로 둔다.
+- 카탈로그에 '(읽기 전에 필요: …)' 가 적힌 멤버는 안내된 호출이나 주입으로 그 상태를 먼저 만든 뒤 expect 한다. 만든 결과는 assume 로 확인한다. 자동으로 붙는 짝 컴포넌트(RequireComponent)를 호출해야 하면 그 컴포넌트를 create 로 먼저 만들어 변수로 잡고, 본체를 그 변수에 on 으로 붙인다. 상태를 만들 방법이 없으면 그 TC 는 변환 불가로 둔다.";
 
         private const string FormatExample =
 @"형식 예시(가상의 클래스이며 내용을 따라 하지 말고 모양만 참고한다)

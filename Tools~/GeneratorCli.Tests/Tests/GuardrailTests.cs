@@ -26,8 +26,11 @@ namespace Testing.Shared.Generator.Tests
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
     ""requires"": [""Bulb""], ""lifecycle"": [""Awake""],
-    ""members"": [ { ""name"": ""Level"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" } ] },
-  { ""class"": ""Bulb"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""lifecycle"": [] },
+    ""members"": [ { ""name"": ""Level"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
+                { ""name"": ""Lit"", ""memberKind"": ""property"", ""signature"": ""bool"", ""visibility"": ""public"",
+                  ""needsState"": [ { ""describe"": ""전구가 끼워져 있어야 한다"", ""via"": [ { ""type"": ""Bulb"", ""method"": ""Screw"" } ] } ] } ] },
+  { ""class"": ""Bulb"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""lifecycle"": [],
+    ""members"": [ { ""name"": ""Screw"", ""memberKind"": ""method"", ""signature"": ""void Screw()"", ""visibility"": ""public"" } ] },
   { ""class"": ""Preset"", ""namespace"": ""Demo.Data"", ""kind"": ""scriptable"", ""baseClass"": ""ScriptableObject"",
     ""members"": [ { ""name"": ""Mode"", ""memberKind"": ""field"", ""signature"": ""Mode"", ""visibility"": ""public"" } ] }
 ] }";
@@ -170,6 +173,73 @@ namespace Testing.Shared.Generator.Tests
         {
             Assert.That(string.Join(",", Catalog().CompanionsOf("Dial")), Is.EqualTo("Gauge"));
             Assert.That(Catalog().CompanionsOf("Lamp").Count, Is.EqualTo(0));
+        }
+
+        const string ExpectLit =
+            @"{ ""op"": ""expect"", ""actual"": { ""target"": ""lamp"", ""member"": ""Lit"" }, ""is"": ""true"", ""evidence"": """ + Quote + @""" }";
+
+        [Test]
+        public void needsState_상태를_만들지_않고_읽으면_거부하고_만드는_방법을_알려_준다()
+        {
+            var r = Validate(Plan(@"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"" }", ExpectLit));
+            Assert.That(r.IsValid, Is.False);
+            var text = r.ToFeedback();
+            Assert.That(text, Does.Contain("전구가 끼워져 있어야 한다"));
+            Assert.That(text, Does.Contain("Bulb.Screw 호출"));
+        }
+
+        [Test]
+        public void needsState_같은_오브젝트의_짝에서_상태를_만들면_통과한다()
+        {
+            var r = Validate(Plan(
+                @"{ ""op"": ""create"", ""as"": ""bulb"", ""type"": ""Bulb"" }",
+                @"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"", ""on"": ""bulb"" }",
+                @"{ ""op"": ""call"", ""target"": ""bulb"", ""method"": ""Screw"", ""args"": [] }", ExpectLit));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void needsState_다른_오브젝트의_짝에서_만든_상태는_인정하지_않는다()
+        {
+            var r = Validate(Plan(
+                @"{ ""op"": ""create"", ""as"": ""other"", ""type"": ""Bulb"" }",
+                @"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"" }",
+                @"{ ""op"": ""call"", ""target"": ""other"", ""method"": ""Screw"", ""args"": [] }", ExpectLit));
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.ToFeedback(), Does.Contain("Bulb.Screw 호출"));
+        }
+
+        [Test]
+        public void 프롬프트에_needsState_안내가_담긴다()
+        {
+            var text = Catalog().ToPromptText(new[] { "Lamp" });
+            Assert.That(text, Does.Contain("읽기 전에 필요: 전구가 끼워져 있어야 한다"));
+            Assert.That(text, Does.Contain("Bulb.Screw 호출"));
+        }
+
+        [Test]
+        public void expected_안에_expectedMinus_를_넣으면_올바른_모양을_알려_준다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_input"", ""value"": 1 }", TickDial,
+                @"{ ""op"": ""measureDt"", ""as"": ""dt"" }",
+                @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""approx"", ""tolerance"": 0.01,
+                    ""expected"": { ""expectedMinus"": { ""value"": 3, ""dt"": ""dt"" } }, ""evidence"": """ + Quote + @""" }"));
+            Assert.That(r.IsValid, Is.False);
+            var text = r.ToFeedback();
+            Assert.That(text, Does.Contain("expected 안에 expectedMinus 를 넣을 수 없다"));
+            Assert.That(text, Does.Contain("같은 층의 키"));
+        }
+
+        [Test]
+        public void expectedMinus_를_expected_와_같은_층에_두면_통과한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_input"", ""value"": 1 }", TickDial,
+                @"{ ""op"": ""measureDt"", ""as"": ""dt"" }",
+                @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""approx"", ""tolerance"": 0.01,
+                    ""expectedMinus"": { ""value"": 3, ""dt"": ""dt"" }, ""evidence"": """ + Quote + @""" }"));
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
         }
 
         [Test]
