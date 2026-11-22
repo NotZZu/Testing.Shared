@@ -12,6 +12,10 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 | `Triage/FailureExtractor.cs` | `FailureExtractor.Extract(xml, knownDefectKeys)`: NUnit3 결과 XML 에서 실패만 추출 |
 | `Triage/DuplicateLookup.cs` | 중복 확인 JQL 생성(`DuplicateQueries`), Jira 검색 응답 읽기(`JiraSearchParser`), 단계별 조회(`DuplicateLookup`) |
 | `Triage/ReviewReport.cs` | 분류 결과와 중복 후보를 검토용 Markdown 으로 만드는 `ReviewReport.Render` |
+| `Triage/TriagePrompt.cs` | 분류 프롬프트(`TriagePrompt.Build`). 실패 입력, 허용 요구사항 ID, 중복 후보, 직전 검증 오류를 한 묶음으로 만듦 |
+| `Triage/TriageRunner.cs` | 모델 호출과 검증을 최대 3회 반복하는 `TriageRunner.Classify`. 모델은 `ITriageModel` 로 주입 |
+| `Triage/TriagePipeline.cs` | 결과 XML 에서 Jira 반영까지 잇는 `TriagePipeline.Run`. Jira 는 `IJiraGateway` 로 주입 |
+| `Tools~/TriageCli/` | 위를 실행하는 명령줄 도구. Jira REST 클라이언트(`JiraClient`)와 모델 호출(생성기 CLI 의 `HttpLlmClient`)을 연결 |
 | `Triage/TriageJson.cs`, `TriageValidation.cs` | 생성기 모듈 `Json.cs`, `Validation.cs` 의 사본(모듈끼리 직접 참조하지 않기 위함) |
 | `Tests/TriageTests.cs`, `FailureExtractorTests.cs`, `DuplicateAndReportTests.cs` | 단위 시험 15건(검증기), 7건(변환기), 10건(중복 조회와 보고서) |
 
@@ -56,6 +60,37 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 | 검토 보고서 | 요약 표, 분류 결과 표, 건별 상세(근거, 추정 원인, 이슈 초안, 중복 후보, 실행한 JQL), 분류 불가, 알려진 결함 |
 | 확인 표시 | 확신 low, 분류 unknown, 조치 create 인 건은 "필요"로 표시하고 요약에 건수를 셈 |
 
+## 모델 호출과 Jira 반영
+
+| 항목 | 내용 |
+|---|---|
+| 분류 호출 | `TriageRunner.Classify` 가 모델 응답에서 JSON 을 꺼내(코드 펜스 허용) 검증기에 통과시킴. 실패하면 검증 오류를 프롬프트에 붙여 다시 호출, 최대 3회 |
+| 3회 실패 | 분류 불가로 두고 사유를 보고서에 남김. Jira 에는 아무것도 쓰지 않음 |
+| 기본 동작 | Jira 읽기 조회와 분류만 함. `Create` 를 켜야만 쓰기 호출이 일어남 |
+| 반영 규칙 | 조치 `skip` 은 아무것도 안 함, 확신 `low` 와 중복 조회 실패는 보류, `comment` 는 중복 이슈에 코멘트, `create` 는 새 이슈 생성 |
+| 이중 생성 방지 | 시험 이름 해시 라벨 `triage-xxxxxxxx` 로 먼저 조회하고, 있으면 만들지 않고 `duplicate` 로 기록 |
+| 생성 내용 | 이슈 유형은 초안의 유형을 쓰되 프로젝트에 없으면 Task, 그것도 없으면 첫 유형. 라벨은 초안 라벨, `auto-triage`, 요구사항 ID, 이중 생성 방지 라벨 |
+| 설명 | 초안 설명, 시험 이름, TC, 요구사항, 근거 인용, 추정 원인, 중복 후보, 끝에 자동 분류 안내(분류, 확신, 모델, 실행 주소, 사람 검토 필요) |
+| 실패 처리 | 건별로 Jira 오류를 `error` 로 기록하고 다음 건을 계속 처리 |
+| 시험 | `Tests/TriageRunnerTests.cs`(7건), `Tests/TriagePipelineTests.cs`(13건). Jira 와 모델은 가짜로 대체 |
+
+## 명령줄 도구
+
+`Tools~/TriageCli` 는 net8 콘솔 프로그램이다. 모듈 소스를 그대로 컴파일하며 복사본이 없다.
+
+| 인자 | 내용 |
+|---|---|
+| `--xml` | NUnit3 결과 XML |
+| `--models`, `--profile` | 생성기와 같은 `models.json` 과 프로필 이름 |
+| `--project`, `--jira-url` | Jira 프로젝트 키와 사이트 주소 |
+| `--known` | 알려진 결함 목록 파일(`TC \| 사유 \| 티켓` 형식, 첫 칸만 사용) |
+| `--budget-krw` | 예산 상한(원). 넘을 것 같으면 호출 전에 멈춤 |
+| `--limit` | 분류할 실패 건수 상한(기본 20) |
+| `--create true` | Jira 에 반영. 없으면 조회와 분류만 함 |
+| `--out` | 결과 폴더. `review.md`, `classification.json`, `jira.json` 을 씀 |
+
+환경 변수는 `JIRA_EMAIL`, `JIRA_API_TOKEN`, 프로필의 `apiKeyEnv` 이다. 값은 파일, 로그, 출력 어디에도 쓰지 않는다.
+
 ## 다음 단계
 
-설계서 10장 4순위: 알려진 결함 2건(ROUND-008, ROUND-014)으로 분류 정확도 확인. 이어서 5순위 승인 목록 기반 Jira 반영(쓰기)은 보고서 검토 뒤에 설계.
+설계서 10장 4순위: 알려진 결함 2건(ROUND-008, ROUND-014)으로 분류 정확도 확인. 이 두 건은 파이프라인이 직접 Jira 이슈를 만드는지부터 확인한다.
