@@ -22,6 +22,7 @@
     <Compile Include="Runner.cs" />
     <Compile Include="Tests/**/*.cs" />
     <Compile Include="..\..\Generator\**\*.cs" Link="Generator\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\..\Triage\**\*.cs" Link="Triage\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\GeneratorCli\Cli\**\*.cs" Link="Cli\%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="..\GeneratorCli\Program.cs" Link="Cli\Program.cs" />
     <Reference Include="nunit.framework"><HintPath>lib/nunit.framework.dll</HintPath></Reference>
