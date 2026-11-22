@@ -8,8 +8,10 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 |---|---|
 | `Triage/TriageResult.cs` | 분류 결과 모델(`TriageResult`, `IssueDraft`)과 검증 입력(`TriageContext`) |
 | `Triage/TriageValidator.cs` | `TriageValidator.Validate(json, context, out result)` |
+| `Triage/FailureInput.cs` | 실패 시험 1건의 입력 묶음(`FailureInput`)과 추출 결과(`FailureExtraction`). `Corpus` 가 프롬프트 본문이자 근거 인용 검사 기준 |
+| `Triage/FailureExtractor.cs` | `FailureExtractor.Extract(xml, knownDefectKeys)`: NUnit3 결과 XML 에서 실패만 추출 |
 | `Triage/TriageJson.cs`, `TriageValidation.cs` | 생성기 모듈 `Json.cs`, `Validation.cs` 의 사본(모듈끼리 직접 참조하지 않기 위함) |
-| `Tools~/GeneratorCli.Tests/Tests/TriageTests.cs` | 단위 시험 15건 |
+| `Tools~/GeneratorCli.Tests/Tests/TriageTests.cs`, `FailureExtractorTests.cs` | 단위 시험 15건(검증기), 7건(변환기) |
 
 ## 검증 규칙
 
@@ -25,6 +27,18 @@ CI 실패 시험을 LLM 으로 분류한 결과(JSON)를 형식과 사실 관계
 
 `TriageResult.NeedsHumanReview` 는 확신이 `low` 이거나, 분류가 `unknown` 이거나, 조치가 `create` 이면 참이다. 검토 보고서에서 우선 확인할 건을 가리는 데 쓴다.
 
+## 실패 입력 묶음 변환기
+
+| 항목 | 내용 |
+|---|---|
+| 입력 | Unity Test Framework 가 쓰는 NUnit3 결과 XML, 알려진 결함 키(TC ID 또는 시험 전체 이름, 대소문자 무시) |
+| 추출 대상 | `result` 가 `Failed` 로 시작하는 test-case. 통과와 건너뜀은 개수만 셈 |
+| 알려진 결함 | 목록에 맞는 실패는 `KnownDefects` 로 따로 두고 분류 대상(`Failures`)에서 뺌 |
+| 채우는 값 | 시험 전체 이름, 어셈블리, TC, Category, 요구사항 ID(`FR_ORDER_006` 을 `FR-ORDER-006` 으로 되돌림), 실패 메시지, 스택, 출력 |
+| 길이 제한 | 메시지, 스택, 출력 각각 4000자까지, 넘으면 잘라 `Truncated` 표시 |
+| 검증기 연결 | `FailureInput.ToContext(candidateKeys)` 로 `TriageContext` 를 만듦. 후보 키는 JQL 조회 뒤에 채움 |
+| 오류 | 빈 문자열, XML 아님, test-run 아님이면 `TriageInputException` |
+
 ## 다음 단계
 
-설계서 10장 2순위: NUnit XML 에서 실패 입력 묶음(`TriageContext`)을 만드는 변환기.
+설계서 10장 3순위: JQL 중복 조회(읽기 전용)와 검토 보고서.
