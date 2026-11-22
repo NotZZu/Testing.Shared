@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Testing.Shared.Triage.Cli</AssemblyName>
+    <RootNamespace>Testing.Shared.Triage.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Unity 모듈과 같은 소스를 그대로 컴파일한다(복사본 없음). -->
+    <Compile Include="..\..\Triage\**\*.cs" Link="Triage\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- 모델 호출부(프로필, 요청 형식, 재시도, 예산 기록)는 생성기 CLI 와 같은 코드를 쓴다. -->
+    <Compile Include="..\..\Generator\**\*.cs" Link="Generator\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\GeneratorCli\Cli\ModelProfile.cs" Link="Llm\ModelProfile.cs" />
+    <Compile Include="..\GeneratorCli\Cli\Adapters.cs" Link="Llm\Adapters.cs" />
+    <Compile Include="..\GeneratorCli\Cli\HttpLlmClient.cs" Link="Llm\HttpLlmClient.cs" />
+  </ItemGroup>
+
+</Project>
