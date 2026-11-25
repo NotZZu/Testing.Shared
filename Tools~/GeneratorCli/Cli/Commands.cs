@@ -219,6 +219,7 @@ namespace Testing.Shared.Generator.Cli
             var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries };
             var batch = new BatchResult { Granularity = opt.Granularity };
             string stopped = null;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
 
             using (var client = new HttpLlmClient(p, cfg, key, env.HandlerFactory(), ledger, Path.Combine(outDir, "raw"), env.Sleep))
             {
@@ -239,12 +240,13 @@ namespace Testing.Shared.Generator.Cli
                 catch (LlmCallException e) { stopped = "호출 실패: " + e.Message; }
             }
 
-            WriteOutputs(p, cfg, inputs, batch, ledger, outDir, stopped, env);
+            clock.Stop();
+            WriteOutputs(p, cfg, inputs, batch, ledger, outDir, stopped, env, clock.Elapsed);
             return stopped == null ? 0 : 3;
         }
 
         private static void WriteOutputs(ModelProfile p, ModelConfig cfg, GenerationInputs inputs, BatchResult batch, RunLedger ledger,
-            string outDir, string stopped, CommandEnvironment env)
+            string outDir, string stopped, CommandEnvironment env, TimeSpan elapsed = default(TimeSpan))
         {
             var units = new List<RenderUnit>();
             foreach (var r in batch.Results)
@@ -291,6 +293,13 @@ namespace Testing.Shared.Generator.Cli
               .Append(" 토큰, 출력 ").Append(outTok.ToString("N0", CultureInfo.InvariantCulture)).Append(" 토큰, 비용 ").Append(Won(ledger.SpentKrw))
               .Append(p.PriceKnown ? "" : ", 단가가 없어 0원으로 계산").Append('\n');
             if (ledger.Records.Any(x => x.TokensEstimated)) md.Append("사용량을 알려주지 않은 호출은 추정값으로 계산함.\n");
+            if (elapsed > TimeSpan.Zero)
+            {
+                md.Append("총 소요 ").Append((int)elapsed.TotalMinutes).Append("분 ").Append(elapsed.Seconds).Append("초");
+                if (ledger.Records.Count > 0)
+                    md.Append(", 호출당 평균 ").Append((ledger.Records.Average(x => (double)x.Millis) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)).Append("초");
+                md.Append('\n');
+            }
 
             var head = md.ToString();
             File.WriteAllText(Path.Combine(outDir, "summary.md"),

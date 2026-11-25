@@ -14,7 +14,7 @@ namespace Testing.Shared.Generator.Cli
   estimate --models <models.json> --data <입력 폴더> [--reqs 아이디,...] [--profile a,b] [--think 1]
   generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...]
            [--granularity requirement|module|all] [--out out] [--budget-krw 3000] [--retries 2]
-           [--allow-unpriced true]
+           [--allow-unpriced true] [--knowledge <참고 지식 파일>]
   render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시]
            (모델 호출 없이 <아이디>.design.json, <아이디>.plan.json 을 검증하고 시험 코드로 바꿈)
   prompt2  --data <입력 폴더> --plans <JSON 폴더> --reqs 아이디,...  (2단계 프롬프트를 그대로 출력. 모델 호출 없음)
@@ -32,6 +32,8 @@ namespace Testing.Shared.Generator.Cli
 
                 var cmd = args[0];
                 var o = ParseOptions(args.Skip(1).ToArray());
+                if (o.TryGetValue("knowledge", out var knowledgePath))
+                    PromptBuilder.Knowledge = File.ReadAllText(knowledgePath, Encoding.UTF8);
 
                 if (cmd == "prompt2")
                 {
