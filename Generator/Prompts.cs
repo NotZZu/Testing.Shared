@@ -29,6 +29,17 @@ namespace Testing.Shared.Generator
             public string User;
         }
 
+        /// <summary>
+        /// 모든 시스템 프롬프트 맨 앞에 붙일 참고 지식(예: 테스트 설계 접근법 요약). 비어 있으면 붙이지 않는다.
+        /// 호출마다 같은 글자열이 맨 앞에 오므로 로컬 서버의 접두부 캐시가 두 단계에서 함께 재사용된다.
+        /// </summary>
+        public static string Knowledge { get; set; }
+
+        private static string WithKnowledge(string system)
+        {
+            return string.IsNullOrWhiteSpace(Knowledge) ? system : Knowledge.TrimEnd() + "\n\n---\n\n" + system;
+        }
+
         private const string Stage1System =
 @"당신은 게임 QA 엔지니어다. 요구사항 1건에 대한 테스트 케이스(TC)를 설계한다.
 
@@ -147,7 +158,7 @@ EditMode 시험 준비 규칙
             sb.Append("## 요청\n").Append(req.Id).Append(" 의 TC 설계를 JSON 으로 출력한다.\n");
             AppendFeedback(sb, previousFeedback);
 
-            return new Prompt { System = Stage1System, User = sb.ToString() };
+            return new Prompt { System = WithKnowledge(Stage1System), User = sb.ToString() };
         }
 
         public static Prompt BuildStage2(RequirementInput req, string designJson, string catalogText, string previousFeedback)
@@ -162,7 +173,7 @@ EditMode 시험 준비 규칙
             sb.Append("## 요청\n").Append(req.Id).Append(" 의 실행 계획을 JSON 으로 출력한다.\n");
             AppendFeedback(sb, previousFeedback);
 
-            return new Prompt { System = Stage2System, User = sb.ToString() };
+            return new Prompt { System = WithKnowledge(Stage2System), User = sb.ToString() };
         }
 
         // ---------------------------------------------------------------- 묶음 호출(granularity = module | all)
@@ -191,7 +202,7 @@ EditMode 시험 준비 규칙
             sb.Append("위 요구사항 각각의 TC 설계를 {\"designs\": [...]} JSON 으로 출력한다.\n");
             AppendFeedback(sb, previousFeedback);
 
-            return new Prompt { System = Stage1System + GroupNote1, User = sb.ToString() };
+            return new Prompt { System = WithKnowledge(Stage1System + GroupNote1), User = sb.ToString() };
         }
 
         public static Prompt BuildStage2Group(IList<RequirementInput> reqs, IList<string> designJsons, string catalogText, string previousFeedback)
@@ -212,7 +223,7 @@ EditMode 시험 준비 규칙
             sb.Append("위 요구사항 각각의 실행 계획을 {\"plans\": [...]} JSON 으로 출력한다.\n");
             AppendFeedback(sb, previousFeedback);
 
-            return new Prompt { System = Stage2System + GroupNote2, User = sb.ToString() };
+            return new Prompt { System = WithKnowledge(Stage2System + GroupNote2), User = sb.ToString() };
         }
 
         private static void AppendFeedback(StringBuilder sb, string feedback)
