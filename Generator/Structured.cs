@@ -61,6 +61,52 @@ namespace Testing.Shared.Generator
     }
 
     /// <summary>
+    /// 같은 실행에서 검증을 통과한 case 모음. 다음 TC 를 변환할 때 같은 클래스를 쓴 통과 예시를 프롬프트에 보여 준다.
+    /// 모델이 만든 것 중 검증기를 통과한 것만 담으므로 외부 정답을 넣는 것이 아니다.
+    /// </summary>
+    public sealed class ExampleBank
+    {
+        private sealed class Entry
+        {
+            public string RequirementId;
+            public int DesignIndex;
+            public HashSet<string> Types;
+            public string Json;
+        }
+
+        private readonly List<Entry> _entries = new List<Entry>();
+
+        public int Count => _entries.Count;
+
+        public void Add(string requirementId, int designIndex, Dictionary<string, object> caseObject)
+        {
+            var copy = (Dictionary<string, object>)Json.Parse(Json.ReSerialize(caseObject));
+            copy.Remove("designIndex");
+            var types = new HashSet<string>();
+            if (copy.TryGetValue("steps", out var st) && st is List<object> steps)
+                foreach (var step in steps.OfType<Dictionary<string, object>>())
+                {
+                    step.Remove("evidence");      // 근거는 코드가 채우므로 예시에서 뺀다
+                    if (step.TryGetValue("type", out var t) && t is string ts) types.Add(ts);
+                }
+            _entries.Add(new Entry { RequirementId = requirementId, DesignIndex = designIndex, Types = types, Json = Json.ReSerialize(copy) });
+        }
+
+        /// <summary>대상 클래스와 겹치는 클래스가 많은 예시부터 최대 max 개. 같은 요구사항의 같은 TC 는 빼고, 요구사항마다 하나만 고른다.</summary>
+        public List<string> Find(IEnumerable<string> classes, string requirementId, int designIndex, int max = 2)
+        {
+            var target = new HashSet<string>(classes);
+            return _entries
+                .Where(e => !(e.RequirementId == requirementId && e.DesignIndex == designIndex))
+                .Select(e => new { e, score = e.Types.Count(target.Contains) })
+                .Where(x => x.score > 0)
+                .OrderByDescending(x => x.score).ThenBy(x => x.e.Json.Length)
+                .GroupBy(x => x.e.RequirementId).Select(g => g.First())
+                .Take(max).Select(x => x.e.Json).ToList();
+        }
+    }
+
+    /// <summary>
     /// 모델 응답을 검증 전에 정리하는 단계. 의미가 바뀌지 않는 보정만 한다.
     /// 근거 번호를 문구로 바꾸고, 생략한 근거를 TC 설계의 근거로 채우고, 코드가 이미 아는 값(ID, TC 순서)을 넣는다.
     /// </summary>
@@ -244,51 +290,49 @@ namespace Testing.Shared.Generator
                 "name", "pattern", "designIndex", "steps");
         }
 
+        /// <summary>변수 이름 규칙: 클래스 이름의 첫 글자를 소문자로(IngredientItem → ingredientItem), 같은 클래스 두 번째부터는 뒤에 2, 3.</summary>
+        public static string VarBase(string className) => char.ToLowerInvariant(className[0]) + className.Substring(1);
+
+        private static Dictionary<string, object> VarOf(IEnumerable<string> classNames)
+        {
+            var alts = string.Join("|", classNames.Select(c => Regex.Escape(VarBase(c))).Distinct());
+            return O("type", "string", "pattern", "^(" + alts + ")[2-3]?$", "maxLength", 40.0);
+        }
+
+        private static readonly Dictionary<string, object> ResultVar = O("type", "string", "pattern", "^result[2-5]?$", "maxLength", 7.0);
+        private static readonly Dictionary<string, object> DtVar = O("type", "string", "pattern", "^dt[2-3]?$", "maxLength", 3.0);
+
+        /// <summary>
+        /// 단계 스키마. 변수 이름을 클래스에 묶어(ingredientItem 은 IngredientItem), 메서드, 필드, 멤버가 그 변수의 클래스 것만 나오게 한다.
+        /// 작은 모델은 다른 객체의 필드를 주입하거나 다른 객체의 메서드를 부르는 실수가 가장 많았다.
+        /// </summary>
         private static Dictionary<string, object> Steps(ApiCatalog catalog, IList<string> classes, bool autoEvidence)
         {
-            var creatable = new List<string>();
-            var publicMethods = new List<string>();
-            var publicStatic = new List<string>();
-            var privateMethods = new List<string>();
-            var privateStatic = new List<string>();
-            var readable = new List<string>();
-            var inject = new List<string>();
-            var staticTypes = new List<string>();
+            var known = classes.Where(catalog.Has).Distinct().ToList();
+            var objectClasses = known.Where(c => catalog.Get(c).IsCreatable).ToList();
+            var components = objectClasses.Where(c => catalog.Get(c).Kind == "component").ToList();
+            var anyObject = objectClasses.Count > 0 ? VarOf(objectClasses) : O("type", "string", "maxLength", 1.0);
 
-            foreach (var name in classes)
-            {
-                var cls = catalog.Get(name);
-                if (cls == null) continue;
-                if (cls.IsCreatable) creatable.Add(cls.Name);
-                foreach (var c in catalog.Chain(name))
-                {
-                    foreach (var m in c.Members)
-                    {
-                        if (m.MemberKind == "method")
-                        {
-                            var target = m.IsPublic ? (m.IsStatic ? publicStatic : publicMethods) : (m.IsStatic ? privateStatic : privateMethods);
-                            target.AddRange(m.Names);
-                            if (m.IsStatic) staticTypes.Add(name);
-                        }
-                        else if (m.IsPublic) readable.AddRange(m.Names);
-                    }
-                    foreach (var f in c.Inject) inject.AddRange(f.Names);
-                }
-            }
-
-            var varName = O("type", "string", "pattern", "^[a-z][A-Za-z0-9]{0,30}$", "maxLength", 31.0);
-            var value = Value(catalog);
+            var allReadable = objectClasses.SelectMany(n => catalog.Chain(n)).SelectMany(c => c.Members)
+                .Where(m => m.IsPublic && m.MemberKind != "method").SelectMany(m => m.Names).Distinct().ToList();
+            var refValue = Obj(O("ref", objectClasses.Count > 0 ? AnyOf(VarOf(objectClasses), ResultVar) : ResultVar,
+                "member", allReadable.Count > 0 ? En(allReadable) : Str(60)), "ref");
+            var value = Value(catalog, refValue);
+            var args = O("type", "array", "items", value, "maxItems", 6.0);
             var variants = new List<object>();
 
-            // 만들 수 있는 클래스마다 따로 둔다. fields 에는 그 클래스의 공개 필드·프로퍼티만, on 은 컴포넌트에만 허용한다.
-            foreach (var name in creatable.Distinct())
+            foreach (var name in objectClasses)
             {
                 var cls = catalog.Get(name);
-                var settable = catalog.Chain(name).SelectMany(c => c.Members)
+                var chain = catalog.Chain(name).ToList();
+                var v = VarOf(new[] { name });
+
+                // create: fields 에는 그 클래스의 공개 필드·쓰기 가능한 프로퍼티만, on 은 컴포넌트에만
+                var settable = chain.SelectMany(c => c.Members)
                     .Where(m => m.IsPublic && (m.MemberKind == "field" || (m.MemberKind == "property" && IsSettable(m.Signature))))
                     .SelectMany(m => m.Names).Distinct().ToList();
-                var props = O("op", En(new[] { "create" }), "as", varName, "type", En(new[] { name }));
-                if (cls.Kind == "component") props["on"] = varName;
+                var props = O("op", En(new[] { "create" }), "as", v, "type", En(new[] { name }));
+                if (cls.Kind == "component" && components.Count > 0) props["on"] = VarOf(components);
                 if (settable.Count > 0)
                 {
                     var fp = new Dictionary<string, object>();
@@ -296,29 +340,49 @@ namespace Testing.Shared.Generator
                     props["fields"] = O("type", "object", "properties", fp, "additionalProperties", false);
                 }
                 variants.Add(Obj(props, "op", "as", "type"));
+
+                if (cls.Kind == "component")
+                    variants.Add(Obj(O("op", En(new[] { "awake" }), "target", v), "op", "target"));
+
+                var inject = chain.SelectMany(c => c.Inject).SelectMany(f => f.Names).Distinct().ToList();
+                if (inject.Count > 0)
+                    variants.Add(Obj(O("op", En(new[] { "setField" }), "target", v, "field", En(inject), "value", value), "op", "target", "field", "value"));
+
+                var methods = chain.SelectMany(c => c.Members).Where(m => m.MemberKind == "method" && !m.IsStatic).ToList();
+                var pub = methods.Where(m => m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
+                var priv = methods.Where(m => !m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
+                if (pub.Count > 0)
+                    variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pub), "args", args, "as", ResultVar), "op", "target", "method"));
+                if (priv.Count > 0)
+                    variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(priv), "args", args, "as", ResultVar), "op", "target", "method"));
             }
-            variants.Add(Obj(O("op", En(new[] { "awake" }), "target", varName), "op", "target"));
-            if (inject.Count > 0)
-                variants.Add(Obj(O("op", En(new[] { "setField" }), "target", varName, "field", En(inject), "value", value), "op", "target", "field", "value"));
 
-            var args = O("type", "array", "items", value, "maxItems", 6.0);
-            if (publicMethods.Count > 0)
-                variants.Add(Obj(O("op", En(new[] { "call" }), "target", varName, "method", En(publicMethods), "args", args, "as", varName), "op", "target", "method"));
-            if (publicStatic.Count > 0)
-                variants.Add(Obj(O("op", En(new[] { "call" }), "static", O("type", "boolean", "enum", new List<object> { true }), "type", En(staticTypes),
-                    "method", En(publicStatic), "args", args, "as", varName), "op", "static", "type", "method"));
-            if (privateMethods.Count > 0)
-                variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", varName, "method", En(privateMethods), "args", args, "as", varName), "op", "target", "method"));
-            if (privateStatic.Count > 0)
-                variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "static", O("type", "boolean", "enum", new List<object> { true }), "type", En(staticTypes),
-                    "method", En(privateStatic), "args", args, "as", varName), "op", "static", "type", "method"));
+            // static 메서드는 클래스 이름으로 부른다(만들 수 없는 클래스도 가능)
+            foreach (var name in known)
+            {
+                var statics = catalog.Chain(name).SelectMany(c => c.Members).Where(m => m.MemberKind == "method" && m.IsStatic).ToList();
+                var pub = statics.Where(m => m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
+                var priv = statics.Where(m => !m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
+                var trueOnly = O("type", "boolean", "enum", new List<object> { true });
+                if (pub.Count > 0)
+                    variants.Add(Obj(O("op", En(new[] { "call" }), "static", trueOnly, "type", En(new[] { name }), "method", En(pub), "args", args, "as", ResultVar),
+                        "op", "static", "type", "method"));
+                if (priv.Count > 0)
+                    variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "static", trueOnly, "type", En(new[] { name }), "method", En(priv), "args", args, "as", ResultVar),
+                        "op", "static", "type", "method"));
+            }
 
-            variants.Add(Obj(O("op", En(new[] { "measureDt" }), "as", varName), "op", "as"));
-            variants.Add(Obj(O("op", En(new[] { "expectLog" }), "pattern", Str(), "level", En(new[] { "Error", "Warning", "Log" })), "op", "pattern"));
+            variants.Add(Obj(O("op", En(new[] { "measureDt" }), "as", DtVar), "op", "as"));
+            variants.Add(Obj(O("op", En(new[] { "expectLog" }), "pattern", Str(120), "level", En(new[] { "Error", "Warning", "Log" })), "op", "pattern"));
 
-            var actual = readable.Count > 0
-                ? Obj(O("target", varName, "member", En(readable)), "target")
-                : Obj(O("target", varName), "target");
+            // 읽을 대상: 객체 변수의 공개 프로퍼티·필드, 또는 호출 결과 변수 자체
+            var actuals = new List<object> { Obj(O("target", ResultVar), "target") };
+            foreach (var name in objectClasses)
+            {
+                var readable = catalog.Chain(name).SelectMany(c => c.Members).Where(m => m.IsPublic && m.MemberKind != "method").SelectMany(m => m.Names).Distinct().ToList();
+                if (readable.Count > 0) actuals.Add(Obj(O("target", VarOf(new[] { name }), "member", En(readable)), "target", "member"));
+            }
+            var actual = O("anyOf", actuals);
 
             var noValue = new[] { "true", "false", "null", "notNull" };
             var withValue = new[] { "equal", "notEqual", "greater", "less", "greaterOrEqual", "lessOrEqual" };
@@ -329,7 +393,7 @@ namespace Testing.Shared.Generator
                 Dictionary<string, object> P(params object[] kv)
                 {
                     var p = O(kv);
-                    foreach (var t in tail) p[t] = Str();
+                    foreach (var t in tail) p[t] = Str(200);
                     return p;
                 }
                 string[] R(params string[] r) => r.Concat(op == "expect" && !autoEvidence ? new[] { "evidence" } : new string[0]).ToArray();
@@ -340,12 +404,14 @@ namespace Testing.Shared.Generator
                     R("op", "actual", "is", "expected", "tolerance")));
                 if (op == "expect")
                     variants.Add(Obj(P("op", En(new[] { op }), "actual", actual, "is", En(new[] { "equal", "approx" }),
-                            "expectedMinus", Obj(O("value", value, "dt", varName), "value", "dt"), "tolerance", O("type", "number")),
+                            "expectedMinus", Obj(O("value", value, "dt", DtVar), "value", "dt"), "tolerance", O("type", "number")),
                         R("op", "actual", "is", "expectedMinus")));
             }
 
             return O("anyOf", variants);
         }
+
+        private static Dictionary<string, object> AnyOf(params Dictionary<string, object>[] options) => O("anyOf", options.Cast<object>().ToList());
 
         private static bool IsSettable(string signature)
         {
@@ -353,22 +419,21 @@ namespace Testing.Shared.Generator
             return sig.Contains("set") && !sig.Contains("private set") && !sig.Contains("internal set") && !sig.Contains("protected set");
         }
 
-        private static Dictionary<string, object> Value(ApiCatalog catalog)
+        private static Dictionary<string, object> Value(ApiCatalog catalog, Dictionary<string, object> refValue)
         {
             var variants = new List<object>
             {
                 O("type", "number"),
                 O("type", "string", "maxLength", 120.0),
                 O("type", "boolean"),
-                Obj(O("ref", O("type", "string", "pattern", "^[a-z][A-Za-z0-9]{0,30}$", "maxLength", 31.0), "member", Str()), "ref"),
+                refValue,
                 Obj(O("vec3", O("type", "array", "items", O("type", "number"), "minItems", 3.0, "maxItems", 3.0)), "vec3"),
             };
 
-            var enumTypes = catalog.EnumTypeNames.ToList();
-            if (enumTypes.Count > 0)
+            foreach (var t in catalog.EnumTypeNames)
             {
-                var names = enumTypes.SelectMany(t => catalog.EnumValues(t) ?? (IReadOnlyCollection<string>)new string[0]).Distinct().ToList();
-                variants.Add(Obj(O("enum", En(enumTypes), "name", names.Count > 0 ? En(names) : Str()), "enum", "name"));
+                var names = catalog.EnumValues(t);
+                variants.Add(Obj(O("enum", En(new[] { t }), "name", names != null && names.Count > 0 ? En(names) : Str(60)), "enum", "name"));
             }
             return O("anyOf", variants);
         }

@@ -82,6 +82,14 @@ namespace Testing.Shared.Generator.Cli
                         input.Siblings.Add(otherId + " " + Col(Requirements[otherId], "name"));
 
                 var cls = Seams.TryGetValue(id, out var seam) ? Col(seam, "class") : "";
+                if (seam != null && seam.TryGetValue("targets", out var tg) && tg is List<object> tl)
+                {
+                    var hint = new StringBuilder();
+                    foreach (var t in tl.OfType<string>()) hint.Append("- ").Append(t).Append('\n');
+                    var note = Col(seam, "note");
+                    if (note.Length > 0) hint.Append("- 메모: ").Append(note).Append('\n');
+                    input.SeamHint = hint.ToString();
+                }
                 var targets = TargetClasses(seam);
                 // C 분류와, Core 카탈로그가 아직 없는 기존 시험 대상은 TC 설계만 만든다.
                 var designOnly = cls == "C" || cls == "EXISTING" || targets.Count == 0;

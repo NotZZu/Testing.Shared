@@ -110,5 +110,24 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(s2, Does.Contain("\"Update\""));             // 비공개 메서드는 invokePrivate 목록에
             Assert.That(s3, Does.Contain("\"reasoning\""));
         }
+        [Test]
+        public void 통과_예시는_겹치는_클래스가_많은_것부터_요구사항마다_하나씩_고른다()
+        {
+            var bank = new ExampleBank();
+            Dictionary<string, object> C(params string[] types) => (Dictionary<string, object>)Json.Parse(
+                "{\"name\":\"Abc\",\"designIndex\":0,\"steps\":[" + string.Join(",", types.Select(t => "{\"op\":\"create\",\"type\":\"" + t + "\"}"))
+                + ",{\"op\":\"expect\",\"evidence\":\"근거\"}]}");
+            bank.Add("FR-A-001", 0, C("IngredientItem"));
+            bank.Add("FR-A-001", 1, C("IngredientItem", "IngredientDefinition"));
+            bank.Add("FR-B-001", 0, C("CuttingStation"));
+
+            var found = bank.Find(new[] { "IngredientItem", "IngredientDefinition" }, "FR-X-001", 0);
+            Assert.That(found.Count, Is.EqualTo(1));
+            Assert.That(found[0], Does.Contain("IngredientDefinition"));
+            Assert.That(found[0], Does.Not.Contain("evidence"));
+            Assert.That(found[0], Does.Not.Contain("designIndex"));
+
+            Assert.That(bank.Find(new[] { "IngredientItem" }, "FR-A-001", 1).Count, Is.EqualTo(1));   // 같은 요구사항의 다른 TC 는 쓴다
+        }
     }
 }

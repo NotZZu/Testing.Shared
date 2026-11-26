@@ -78,6 +78,12 @@ namespace Testing.Shared.Generator
         /// 지정하면 n 번째 재시도에 min(RetryTemperature × n, 1.0) 을 쓴다. null 이면 프로필 값을 그대로 쓴다.
         /// </summary>
         public double? RetryTemperature;
+
+        /// <summary>지정하면 TC 단위 2단계에서 같은 실행의 검증 통과 case 를 예시로 보여 주고, 통과한 case 를 여기에 모은다.</summary>
+        public ExampleBank Examples;
+
+        /// <summary>TC 단위 2단계 프롬프트에 요구사항의 시험 진입점 분석(seams.json)을 넣는다.</summary>
+        public bool SeamHints;
     }
 
     /// <summary>요구사항 1건을 1단계(TC 설계) → 2단계(실행 계획)로 처리한다.</summary>
@@ -192,7 +198,8 @@ namespace Testing.Shared.Generator
                 {
                     // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
                     var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0) : null;
-                    var prompt = PromptBuilder.BuildStage2Case(req, result.Design1.Json, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning);
+                    var examples = options.Examples?.Find(classes, req.Id, i);
+                    var prompt = PromptBuilder.BuildStage2Case(req, result.Design1.Json, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints);
                     var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, result.Plan2, schema);
 
                     Dictionary<string, object> wrapped = null;
@@ -222,6 +229,7 @@ namespace Testing.Shared.Generator
                             var name = c["name"] as string;
                             if (name != null && !names.Add(name)) { name = name + "_" + i; names.Add(name); c["name"] = name; }
                             cases.Add(c);
+                            options.Examples?.Add(req.Id, i, c);
                         }
                         if (wrapped.TryGetValue("unconvertible", out var u) && u is List<object> ul) unconvertible.AddRange(ul);
                     }

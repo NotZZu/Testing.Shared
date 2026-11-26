@@ -30,6 +30,8 @@ namespace Testing.Shared.Generator.Cli
         public bool Reasoning;              // TC 단위 2단계에서 reasoning 칸을 먼저 쓰게 함
         public bool? Structured;            // 지정하면 프로필의 structured 값을 덮어씀
         public double? RetryTemperature;    // 재시도마다 올리는 온도 폭
+        public bool SelfExamples;           // 같은 실행의 검증 통과 case 를 다음 TC 의 예시로 씀
+        public bool SeamHints;              // seams.json 의 시험 진입점 분석을 2단계에 넣음
     }
 
     public static class Commands
@@ -221,7 +223,8 @@ namespace Testing.Shared.Generator.Cli
             Directory.CreateDirectory(outDir);
 
             var ledger = new RunLedger { BudgetKrw = opt.BudgetKrw };
-            var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs, PlanPerCase = opt.PlanPerCase, Reasoning = opt.Reasoning, RetryTemperature = opt.RetryTemperature };
+            var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs, PlanPerCase = opt.PlanPerCase, Reasoning = opt.Reasoning, RetryTemperature = opt.RetryTemperature,
+                Examples = opt.SelfExamples ? new ExampleBank() : null, SeamHints = opt.SeamHints };
             var batch = new BatchResult { Granularity = opt.Granularity };
             string stopped = null;
             var clock = System.Diagnostics.Stopwatch.StartNew();

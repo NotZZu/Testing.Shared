@@ -18,6 +18,9 @@ namespace Testing.Shared.Generator
         /// <summary>같은 모듈의 다른 요구사항 제목("FR-DROP-002 차징 시작"). 일관성 참고용이며 TC 를 만들지 않는다.</summary>
         public List<string> Siblings = new List<string>();
 
+        /// <summary>시험 진입점 분석(seams.json 의 targets 와 note). 비어 있으면 쓰지 않는다.</summary>
+        public string SeamHint;
+
         /// <summary>1단계 근거 문구가 인용할 수 있는 전체 본문.</summary>
         public string Stage1Corpus => RowText + "\n" + SpecContext;
     }
@@ -200,7 +203,7 @@ EditMode 시험 준비 규칙
 
         /// <summary>TC 하나만 case 로 바꾸게 하는 2단계 프롬프트. 출력은 {"case": {...}} 또는 {"unconvertible": "사유"}.</summary>
         public static Prompt BuildStage2Case(RequirementInput req, string designJson, int designIndex, string designTitle,
-            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false)
+            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false, bool namingRule = false, IList<string> examples = null, bool seamHint = false)
         {
             var sb = new StringBuilder();
             sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
@@ -209,6 +212,15 @@ EditMode 시험 준비 규칙
             sb.Append(Guide(autoEvidence)).Append("\n\n");
             sb.Append(PatternGuide).Append("\n\n");
             sb.Append(Example(autoEvidence, true)).Append("\n\n");
+            if (namingRule) sb.Append(NamingRule).Append("\n\n");
+            if (seamHint && !string.IsNullOrWhiteSpace(req.SeamHint))
+                sb.Append("## 이 요구사항의 시험 진입점(사전 분석)\n").Append(req.SeamHint.Trim()).Append("\n\n");
+            if (examples != null && examples.Count > 0)
+            {
+                sb.Append("## 검증을 통과한 다른 TC 의 case 예시(같은 클래스를 씀. 준비 순서와 모양을 참고하고 값과 확인 내용은 이번 TC 에 맞춘다)\n");
+                foreach (var e in examples) sb.Append(e).Append('\n');
+                sb.Append('\n');
+            }
             sb.Append("## 요청\n").Append("TC 설계의 testCases[").Append(designIndex).Append("] 하나만 변환한다. 제목: ").Append(designTitle).Append('\n')
               .Append("case 의 designIndex 는 ").Append(designIndex).Append(" 이다. 다른 TC 는 만들지 않는다.\n")
               .Append("코드로 옮길 수 있으면 {\"case\": {...}} 를, 옮길 수 없으면 {\"unconvertible\": \"카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 밝힌 사유 한 문장\"} 을 출력한다.\n");
@@ -221,6 +233,12 @@ EditMode 시험 준비 규칙
             var system = Stage2Sys(autoEvidence).Replace(Stage2CasesRule, Stage2SingleRule);
             return new Prompt { System = WithKnowledge(system), User = sb.ToString() };
         }
+
+        private const string NamingRule =
+@"변수 이름 규칙(지키지 않으면 출력할 수 없다)
+- 객체 변수는 클래스 이름의 첫 글자만 소문자로 바꾼다. IngredientItem 은 ingredientItem, CuttingStation 은 cuttingStation 이다. 같은 클래스를 두 개 만들면 두 번째는 ingredientItem2 다.
+- 호출 결과를 받는 변수는 result, result2 이고 measureDt 의 변수는 dt 다.
+- 메서드, 주입 필드, 읽을 멤버는 그 변수의 클래스(와 기본 클래스)에 있는 것만 쓸 수 있다.";
 
         private const string Stage2CasesRule =
             "2. TC 설계의 각 TC 를 case 하나로 만들고 designIndex 에 그 TC 의 순서(0부터)를 쓴다. TC 를 코드로 옮길 수 없으면 case 로 만들지 말고 unconvertible 배열에 {\"designIndex\": 순서, \"reason\": 사유 한 문장}으로 적는다. 사유에는 카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 구체적으로 쓴다. 모든 TC 가 변환 불가이면 cases 는 빈 배열로 두고 unconvertible 만 채운다. 사유 없이 cases 를 비우지 않는다.";
