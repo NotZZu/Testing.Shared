@@ -20,7 +20,8 @@ namespace Testing.Shared.Generator.Tests
     ""lifecycle"": [""Awake""], ""needs"": [""IGauge""],
     ""members"": [ { ""name"": ""Value"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
                 { ""name"": ""Spin"", ""memberKind"": ""method"", ""signature"": ""void Spin()"", ""visibility"": ""public"" },
-                { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] } ],
+                { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
+                { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
     ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""] },
@@ -236,10 +237,32 @@ namespace Testing.Shared.Generator.Tests
         {
             var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
                 @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_input"", ""value"": 1 }", TickDial,
-                @"{ ""op"": ""measureDt"", ""as"": ""dt"" }",
+                @"{ ""op"": ""measureDt"", ""as"": ""dt"" }", DecayDial,
                 @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""approx"", ""tolerance"": 0.01,
                     ""expectedMinus"": { ""value"": 3, ""dt"": ""dt"" }, ""evidence"": """ + Quote + @""" }"));
             Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        const string DecayDial = @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Decay"", ""args"": [] }";
+
+        [Test]
+        public void deltaTime_을_읽는_호출_없이_시작값_빼기_dt_를_기대하면_거부한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_input"", ""value"": 1 }", TickDial,
+                @"{ ""op"": ""measureDt"", ""as"": ""dt"" }",
+                @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""approx"", ""tolerance"": 0.01,
+                    ""expectedMinus"": { ""value"": 3, ""dt"": ""dt"" }, ""evidence"": """ + Quote + @""" }"));
+            Assert.That(r.ToFeedback(), Does.Contain("값이 줄어들 이유가 없다"));
+        }
+
+        [Test]
+        public void 주입한_값을_동작_없이_그대로_확인하면_거부한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_input"", ""value"": 1 }",
+                @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""_input"" }, ""is"": ""equal"", ""expected"": 1, ""evidence"": """ + Quote + @""" }"));
+            Assert.That(r.ToFeedback(), Does.Contain("동작 없이 그대로 확인한다"));
         }
 
         [Test]

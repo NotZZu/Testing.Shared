@@ -218,6 +218,7 @@ namespace Testing.Shared.Generator
             var hasMeasure = false;
             var expectCount = 0;
             var counts = new Dictionary<string, int>();
+            var meaning = new MeaningState();
 
             for (var i = 0; i < steps.Count; i++)
             {
@@ -232,6 +233,7 @@ namespace Testing.Shared.Generator
                 counts[step.Op] = (counts.TryGetValue(step.Op, out var n) ? n : 0) + 1;
                 if (step.Op == "measureDt") hasMeasure = true;
                 if (step.Op == "expect") expectCount++;
+                CheckMeaning(step, i, sp, catalog, vars, meaning, result);
             }
 
             if (expectCount == 0) result.Add(path + ".steps", "검증(expect)이 하나도 없다");
@@ -257,6 +259,63 @@ namespace Testing.Shared.Generator
                 result.Add(path + ".pattern", "P6 패턴은 FakeIntentSource 를 만들어야 한다");
 
             return pc;
+        }
+
+        // ---------------------------------------------------------------- 뜻이 없는 시험 거르기
+
+        private sealed class MeaningState
+        {
+            public readonly Dictionary<string, int> MeasureAt = new Dictionary<string, int>();       // dt 변수 → measureDt 위치
+            public int LastDtReadingCall = -1;                                                         // Time.deltaTime 을 읽는 메서드를 부른 마지막 위치
+            public int LastAction = -1;                                                                // call, invokePrivate, awake 의 마지막 위치
+            public readonly Dictionary<string, int> InjectedAt = new Dictionary<string, int>();      // "변수.멤버" → setField 위치
+        }
+
+        /// <summary>
+        /// 검증은 통과하지만 무엇도 확인하지 못하는 계획을 거른다.
+        /// (1) expectedMinus 로 '시작값 - dt' 를 기대하면서 그 사이에 Time.deltaTime 을 읽는 메서드를 부르지 않은 경우: 값이 줄어들 이유가 없다.
+        /// (2) setField 로 넣은 값을 아무 동작 없이 그대로 expect 하는 경우: 주입만 확인하는 동어반복이다.
+        /// </summary>
+        private static void CheckMeaning(PlanStep step, int index, string path, ApiCatalog catalog, Dictionary<string, Var> vars,
+            MeaningState st, ValidationResult result)
+        {
+            switch (step.Op)
+            {
+                case "measureDt":
+                    if (step.As != null) st.MeasureAt[step.As] = index;
+                    return;
+                case "setField":
+                    if (step.Target != null && step.Field != null)
+                    {
+                        var member = step.Field.StartsWith("<", StringComparison.Ordinal) && step.Field.Contains(">")
+                            ? step.Field.Substring(1, step.Field.IndexOf('>') - 1)
+                            : step.Field;
+                        st.InjectedAt[step.Target + "." + member] = index;
+                    }
+                    return;
+                case "call":
+                case "invokePrivate":
+                case "awake":
+                {
+                    st.LastAction = index;
+                    if (step.Op == "awake" || step.Method == null) return;
+                    string cls = null;
+                    if (step.Static) cls = step.Type;
+                    else if (step.Target != null && vars.TryGetValue(step.Target, out var v)) cls = v.ClassName;
+                    var m = cls != null ? catalog.FindMember(cls, step.Method) : null;
+                    if (m != null && m.ReadsDeltaTime) st.LastDtReadingCall = index;
+                    return;
+                }
+                case "expect":
+                {
+                    if (step.ExpectedMinusDt != null && st.MeasureAt.TryGetValue(step.ExpectedMinusDt, out var at) && st.LastDtReadingCall < at)
+                        result.Add(path + ".expectedMinus", "'시작값 - dt' 를 기대하려면 measureDt 뒤에 Time.deltaTime 을 읽는 메서드(카탈로그에 '(Time.deltaTime 을 읽음)' 표시)를 불러야 한다. 지금은 값이 줄어들 이유가 없다");
+                    if (step.ActualTarget != null && step.ActualMember != null
+                        && st.InjectedAt.TryGetValue(step.ActualTarget + "." + step.ActualMember, out var inj) && st.LastAction < inj)
+                        result.Add(path + ".actual", "setField 로 넣은 " + step.ActualMember + " 값을 동작 없이 그대로 확인한다. 검증할 동작(call, invokePrivate)을 거친 뒤의 결과를 expect 한다");
+                    return;
+                }
+            }
         }
 
         private static PlanStep ValidateStep(object value, string path, ApiCatalog catalog, Dictionary<string, Var> vars,
