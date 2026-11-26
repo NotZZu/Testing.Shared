@@ -212,7 +212,7 @@ namespace Testing.Shared.Generator
                 // 진입점 분석이 B2(Update 안에서 Time.deltaTime 을 읽음)가 아니면 measureDt 와 expectedMinus 를 스키마에서 뺀다.
                 var allowDt = !(options.SeamHints && !string.IsNullOrEmpty(req.SeamClass) && req.SeamClass != "B2");
                 var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0, allowDt,
-                    options.SeamHints ? req.SeamMethods : null) : null;
+                    options.SeamHints ? req.SeamMethods : null, options.SeamHints && req.SeamClass == "A") : null;
                 var examples = options.Examples?.Find(classes, req.Id, i);
                 var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints);
                 var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, report, schema);

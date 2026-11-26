@@ -459,10 +459,10 @@ namespace Testing.Shared.Generator
         /// allowUnconvertible 이 false 면 case 만 허용한다(재시도에서 오류를 고치는 대신 변환 불가로 도망가는 것을 막는다).
         /// </summary>
         public static string Stage2Case(ApiCatalog catalog, IList<string> classes, bool autoEvidence, int designIndex, bool reasoning = false,
-            bool allowUnconvertible = true, bool allowDeltaTime = true, ICollection<string> privateWhitelist = null)
+            bool allowUnconvertible = true, bool allowDeltaTime = true, ICollection<string> privateWhitelist = null, bool publicOnly = false)
         {
             var idx = new List<object> { (double)designIndex };
-            var caseSchema = Case(catalog, classes, autoEvidence, idx, allowDeltaTime, privateWhitelist);
+            var caseSchema = Case(catalog, classes, autoEvidence, idx, allowDeltaTime, privateWhitelist, publicOnly);
             var branches = new List<object>
             {
                 reasoning ? Obj(O("reasoning", Str(700), "case", caseSchema), "reasoning", "case") : Obj(O("case", caseSchema), "case"),
@@ -474,9 +474,9 @@ namespace Testing.Shared.Generator
         }
 
         private static Dictionary<string, object> Case(ApiCatalog catalog, IList<string> classes, bool autoEvidence, List<object> designIndexes,
-            bool allowDeltaTime = true, ICollection<string> privateWhitelist = null)
+            bool allowDeltaTime = true, ICollection<string> privateWhitelist = null, bool publicOnly = false)
         {
-            var steps = Steps(catalog, classes, autoEvidence, allowDeltaTime, privateWhitelist);
+            var steps = Steps(catalog, classes, autoEvidence, allowDeltaTime, privateWhitelist, publicOnly);
             return Obj(O(
                     "name", O("type", "string", "pattern", "^[A-Za-z][A-Za-z0-9_]{2,80}$", "maxLength", 81.0),
                     "pattern", En(ExecPlanValidator.Patterns),
@@ -502,7 +502,7 @@ namespace Testing.Shared.Generator
         /// 작은 모델은 다른 객체의 필드를 주입하거나 다른 객체의 메서드를 부르는 실수가 가장 많았다.
         /// </summary>
         private static Dictionary<string, object> Steps(ApiCatalog catalog, IList<string> classes, bool autoEvidence, bool allowDeltaTime = true,
-            ICollection<string> privateWhitelist = null)
+            ICollection<string> privateWhitelist = null, bool publicOnly = false)
         {
             // 비공개 메서드(리플렉션 호출)는 진입점 분석에 적힌 것만. 목록이 비어 있으면 제한하지 않는다.
             var whitelist = privateWhitelist != null && privateWhitelist.Count > 0 ? new HashSet<string>(privateWhitelist.Select(w => w.Split('.').Last())) : null;
@@ -550,7 +550,8 @@ namespace Testing.Shared.Generator
                     variants.Add(Obj(O("op", En(new[] { "awake" }), "target", v), "op", "target"));
 
                 var inject = chain.SelectMany(c => c.Inject).SelectMany(f => f.Names).Distinct().ToList();
-                if (inject.Count > 0)
+                // 진입점 분석이 'public 메서드로 바로 가능(A)'이면 비공개 주입과 호출을 빼서 공개 API 로만 준비하게 한다.
+                if (inject.Count > 0 && !publicOnly)
                     variants.Add(Obj(O("op", En(new[] { "setField" }), "target", v, "field", En(inject), "value", value), "op", "target", "field", "value"));
 
                 var methods = chain.SelectMany(c => c.Members).Where(m => m.MemberKind == "method" && !m.IsStatic).ToList();
@@ -558,7 +559,7 @@ namespace Testing.Shared.Generator
                 var priv = methods.Where(m => !m.IsPublic && PrivOk(m)).SelectMany(m => m.Names).Distinct().ToList();
                 if (pub.Count > 0)
                     variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pub), "args", args, "as", ResultVar), "op", "target", "method"));
-                if (priv.Count > 0)
+                if (priv.Count > 0 && !publicOnly)
                     variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(priv), "args", args, "as", ResultVar), "op", "target", "method"));
             }
 
@@ -572,7 +573,7 @@ namespace Testing.Shared.Generator
                 if (pub.Count > 0)
                     variants.Add(Obj(O("op", En(new[] { "call" }), "static", trueOnly, "type", En(new[] { name }), "method", En(pub), "args", args, "as", ResultVar),
                         "op", "static", "type", "method"));
-                if (priv.Count > 0)
+                if (priv.Count > 0 && !publicOnly)
                     variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "static", trueOnly, "type", En(new[] { name }), "method", En(priv), "args", args, "as", ResultVar),
                         "op", "static", "type", "method"));
             }
