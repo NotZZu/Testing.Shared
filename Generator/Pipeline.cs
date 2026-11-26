@@ -15,6 +15,9 @@ namespace Testing.Shared.Generator
 
         /// <summary>구조화 출력을 지원하는 서버에 넘길 JSON 스키마(직렬화된 글). 없으면 null.</summary>
         public string JsonSchema;
+
+        /// <summary>이 호출에만 쓸 온도. null 이면 프로필 값을 쓴다.</summary>
+        public double? Temperature;
     }
 
     public sealed class LlmResponse
@@ -69,6 +72,12 @@ namespace Testing.Shared.Generator
 
         /// <summary>TC 단위 2단계에서 case 앞에 reasoning(준비 순서와 확인할 값을 먼저 적는 칸)을 쓰게 한다.</summary>
         public bool Reasoning;
+
+        /// <summary>
+        /// 재시도 온도. 온도 0 으로 고정하면 피드백을 줘도 같은 답이 되풀이되는 경우가 있어,
+        /// 지정하면 n 번째 재시도에 min(RetryTemperature × n, 1.0) 을 쓴다. null 이면 프로필 값을 그대로 쓴다.
+        /// </summary>
+        public double? RetryTemperature;
     }
 
     /// <summary>요구사항 1건을 1단계(TC 설계) → 2단계(실행 계획)로 처리한다.</summary>
@@ -78,6 +87,7 @@ namespace Testing.Shared.Generator
             IList<string> targetClasses, bool designOnly, PipelineOptions options)
         {
             var result = new RequirementResult { RequirementId = req.Id };
+            _retryTemperature = options.RetryTemperature;
             var evidence = options.EvidenceRefs ? EvidenceList.From(req.Stage1Corpus) : null;
             var schema1 = options.Structured ? Schemas.Stage1(req.Id, evidence) : null;
 
@@ -239,12 +249,17 @@ namespace Testing.Shared.Generator
             result.Plan = merged;
         }
 
+        [ThreadStatic] private static double? _retryTemperature;
+
         private static LlmResponse Call(ILlmClient client, PromptBuilder.Prompt prompt, string stage, string id, int attempt, StageReport report,
             string schema = null)
         {
+            double? temperature = null;
+            if (attempt > 0 && _retryTemperature.HasValue) temperature = Math.Min(_retryTemperature.Value * attempt, 1.0);
             var response = client.Complete(new LlmRequest
             {
                 System = prompt.System, User = prompt.User, Stage = stage, RequirementId = id, Attempt = attempt, JsonSchema = schema,
+                Temperature = temperature,
             });
 
             report.Attempts++;

@@ -164,11 +164,18 @@ namespace Testing.Shared.Generator
         }
 
         private static List<object> L(IEnumerable<string> items) => items.Cast<object>().ToList();
-        private static Dictionary<string, object> Str() => O("type", "string");
+        // 작은 모델이 문자열 안에서 같은 말을 끝없이 되풀이하는 일이 있어 모든 문자열에 길이 상한을 둔다.
+        private static Dictionary<string, object> Str(int max = 300) => O("type", "string", "maxLength", (double)max);
         private static Dictionary<string, object> En(IEnumerable<string> v) => O("type", "string", "enum", L(v.Distinct()));
 
         private static Dictionary<string, object> Obj(Dictionary<string, object> props, params string[] required) =>
             O("type", "object", "properties", props, "required", L(required), "additionalProperties", false);
+
+        /// <summary>
+        /// 구조화 출력에서 1단계 TC 수 상한. 작은 모델은 근거가 같은 거의 똑같은 TC 를 여럿 만들고,
+        /// TC 마다 2단계 호출이 붙어 실패 지점만 늘어서 검증기 상한(8)보다 낮게 둔다.
+        /// </summary>
+        public const int Stage1MaxCases = 5;
 
         public static string Stage1(string requirementId, EvidenceList evidence)
         {
@@ -182,14 +189,14 @@ namespace Testing.Shared.Generator
                     "priority", En(TcDesignValidator.Priorities),
                     "evidence", ev,
                     "precondition", Str(),
-                    "steps", O("type", "array", "items", Str(), "minItems", 1.0, "maxItems", 8.0),
+                    "steps", O("type", "array", "items", Str(200), "minItems", 1.0, "maxItems", 8.0),
                     "testData", Str(),
                     "expected", Str()),
                 "title", "technique", "priority", "evidence", "precondition", "steps", "testData", "expected");
 
             var root = Obj(O(
                     "requirementId", En(new[] { requirementId }),
-                    "testCases", O("type", "array", "items", tc, "minItems", 1.0, "maxItems", (double)TcDesignValidator.MaxCases)),
+                    "testCases", O("type", "array", "items", tc, "minItems", 1.0, "maxItems", (double)Stage1MaxCases)),
                 "requirementId", "testCases");
             return Json.ReSerialize(root);
         }
@@ -218,10 +225,10 @@ namespace Testing.Shared.Generator
             var caseSchema = Case(catalog, classes, autoEvidence, idx);
             var branches = new List<object>
             {
-                reasoning ? Obj(O("reasoning", Str(), "case", caseSchema), "reasoning", "case") : Obj(O("case", caseSchema), "case"),
+                reasoning ? Obj(O("reasoning", Str(700), "case", caseSchema), "reasoning", "case") : Obj(O("case", caseSchema), "case"),
             };
             if (allowUnconvertible)
-                branches.Add(reasoning ? Obj(O("reasoning", Str(), "unconvertible", Str()), "reasoning", "unconvertible") : Obj(O("unconvertible", Str()), "unconvertible"));
+                branches.Add(reasoning ? Obj(O("reasoning", Str(700), "unconvertible", Str(300)), "reasoning", "unconvertible") : Obj(O("unconvertible", Str()), "unconvertible"));
             var root = branches.Count == 1 ? (Dictionary<string, object>)branches[0] : O("anyOf", branches);
             return Json.ReSerialize(root);
         }
@@ -230,7 +237,7 @@ namespace Testing.Shared.Generator
         {
             var steps = Steps(catalog, classes, autoEvidence);
             return Obj(O(
-                    "name", O("type", "string", "pattern", "^[A-Za-z][A-Za-z0-9_]{2,80}$"),
+                    "name", O("type", "string", "pattern", "^[A-Za-z][A-Za-z0-9_]{2,80}$", "maxLength", 81.0),
                     "pattern", En(ExecPlanValidator.Patterns),
                     "designIndex", O("enum", designIndexes),
                     "steps", O("type", "array", "items", steps, "minItems", 2.0, "maxItems", 30.0)),
@@ -269,7 +276,7 @@ namespace Testing.Shared.Generator
                 }
             }
 
-            var varName = O("type", "string", "pattern", "^[a-z][A-Za-z0-9]{0,30}$");
+            var varName = O("type", "string", "pattern", "^[a-z][A-Za-z0-9]{0,30}$", "maxLength", 31.0);
             var value = Value(catalog);
             var variants = new List<object>();
 
@@ -351,9 +358,9 @@ namespace Testing.Shared.Generator
             var variants = new List<object>
             {
                 O("type", "number"),
-                O("type", "string"),
+                O("type", "string", "maxLength", 120.0),
                 O("type", "boolean"),
-                Obj(O("ref", O("type", "string", "pattern", "^[a-z][A-Za-z0-9]{0,30}$"), "member", Str()), "ref"),
+                Obj(O("ref", O("type", "string", "pattern", "^[a-z][A-Za-z0-9]{0,30}$", "maxLength", 31.0), "member", Str()), "ref"),
                 Obj(O("vec3", O("type", "array", "items", O("type", "number"), "minItems", 3.0, "maxItems", 3.0)), "vec3"),
             };
 

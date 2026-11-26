@@ -202,6 +202,7 @@ namespace Testing.Shared.Generator.Cli
             else if (p.JsonMode == "json") body["response_format"] = Adapters.Obj("type", "json_object");
             if (p.Temperature.HasValue) body["temperature"] = p.Temperature.Value;
             Adapters.Merge(body, p.ExtraBody);
+            if (r.Temperature.HasValue) body["temperature"] = r.Temperature.Value;   // 재시도 온도가 프로필 값보다 우선
 
             var call = new HttpCall { Url = Adapters.BaseUrl(p, fallback) + "/chat/completions", Body = Json.ReSerialize(body) };
             if (!string.IsNullOrEmpty(apiKey)) call.Headers["Authorization"] = "Bearer " + apiKey;
