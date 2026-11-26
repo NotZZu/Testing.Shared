@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -142,7 +143,10 @@ EditMode 시험 준비 규칙
 5. case 이름은 영문으로 시작하는 C# 메서드 이름(영문·숫자·밑줄)이다.
 6. 설명이나 코드 펜스 없이 JSON 객체 하나만 출력한다.";
 
-        public static Prompt BuildStage1(RequirementInput req, string previousFeedback)
+        public static Prompt BuildStage1(RequirementInput req, string previousFeedback) => BuildStage1(req, previousFeedback, null);
+
+        /// <summary>evidence 가 있으면 명세 본문 대신 번호 붙은 근거 목록을 주고, 근거는 번호로만 고르게 한다.</summary>
+        public static Prompt BuildStage1(RequirementInput req, string previousFeedback, EvidenceList evidence)
         {
             var sb = new StringBuilder();
             sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
@@ -154,26 +158,97 @@ EditMode 시험 준비 규칙
                 sb.Append('\n');
             }
 
-            sb.Append("## 명세 본문\n").Append(req.SpecContext).Append("\n\n");
-            sb.Append("## 요청\n").Append(req.Id).Append(" 의 TC 설계를 JSON 으로 출력한다.\n");
+            if (evidence != null)
+                sb.Append("## 근거 목록(요구사항 표와 명세 본문의 각 줄)\n").Append(evidence.PromptText()).Append('\n');
+            else
+                sb.Append("## 명세 본문\n").Append(req.SpecContext).Append("\n\n");
+            sb.Append("## 요청\n").Append(req.Id).Append(" 의 TC 설계를 JSON 으로 출력한다. requirementId 는 ").Append(req.Id).Append(" 이다.\n");
             AppendFeedback(sb, previousFeedback);
 
-            return new Prompt { System = WithKnowledge(Stage1System), User = sb.ToString() };
+            var system = Stage1System.Replace("FR-XXX-000", req.Id);
+            if (evidence != null)
+                system = system
+                    .Replace(Stage1QuoteRule, Stage1RefRule)
+                    .Replace("\"evidence\": { \"quote\": \"본문에서 복사한 근거 문구\" }", "\"evidence\": { \"ref\": \"근거 목록의 번호(E1 형식)\" }");
+            return new Prompt { System = WithKnowledge(system), User = sb.ToString() };
         }
 
-        public static Prompt BuildStage2(RequirementInput req, string designJson, string catalogText, string previousFeedback)
+        private const string Stage1QuoteRule =
+            "4. 모든 TC 는 evidence.quote 에 기대 결과의 근거가 되는 문구를 제공된 본문에서 글자 그대로 복사한다. 줄이거나 바꿔 쓰지 않는다. 마크다운 강조(**)와 표 구분선은 빼고 복사해도 된다.";
+
+        private const string Stage1RefRule =
+            "4. 모든 TC 는 evidence.ref 에 기대 결과의 근거가 되는 줄의 번호를 근거 목록에서 하나 고른다(예: E3). 기대 결과는 고른 줄에 적힌 내용과 맞아야 한다.";
+
+        public static Prompt BuildStage2(RequirementInput req, string designJson, string catalogText, string previousFeedback) =>
+            BuildStage2(req, designJson, catalogText, previousFeedback, false);
+
+        /// <summary>autoEvidence 이면 expect 의 근거를 쓰지 않게 한다. 코드가 TC 설계의 근거를 붙인다.</summary>
+        public static Prompt BuildStage2(RequirementInput req, string designJson, string catalogText, string previousFeedback, bool autoEvidence)
         {
             var sb = new StringBuilder();
             sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
             sb.Append("## TC 설계(1단계 결과)\n").Append(designJson).Append("\n\n");
             sb.Append("## 카탈로그(쓸 수 있는 이름의 전부)\n").Append(catalogText).Append('\n');
-            sb.Append(OpGuide).Append("\n\n");
+            sb.Append(Guide(autoEvidence)).Append("\n\n");
             sb.Append(PatternGuide).Append("\n\n");
-            sb.Append(FormatExample).Append("\n\n");
-            sb.Append("## 요청\n").Append(req.Id).Append(" 의 실행 계획을 JSON 으로 출력한다.\n");
+            sb.Append(Example(autoEvidence, false).Replace("FR-XXX-000", req.Id)).Append("\n\n");
+            sb.Append("## 요청\n").Append(req.Id).Append(" 의 실행 계획을 JSON 으로 출력한다. requirementId 는 ").Append(req.Id).Append(" 이다.\n");
             AppendFeedback(sb, previousFeedback);
 
-            return new Prompt { System = WithKnowledge(Stage2System), User = sb.ToString() };
+            return new Prompt { System = WithKnowledge(Stage2Sys(autoEvidence)), User = sb.ToString() };
+        }
+
+        /// <summary>TC 하나만 case 로 바꾸게 하는 2단계 프롬프트. 출력은 {"case": {...}} 또는 {"unconvertible": "사유"}.</summary>
+        public static Prompt BuildStage2Case(RequirementInput req, string designJson, int designIndex, string designTitle,
+            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false)
+        {
+            var sb = new StringBuilder();
+            sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
+            sb.Append("## TC 설계(1단계 결과)\n").Append(designJson).Append("\n\n");
+            sb.Append("## 카탈로그(쓸 수 있는 이름의 전부)\n").Append(catalogText).Append('\n');
+            sb.Append(Guide(autoEvidence)).Append("\n\n");
+            sb.Append(PatternGuide).Append("\n\n");
+            sb.Append(Example(autoEvidence, true)).Append("\n\n");
+            sb.Append("## 요청\n").Append("TC 설계의 testCases[").Append(designIndex).Append("] 하나만 변환한다. 제목: ").Append(designTitle).Append('\n')
+              .Append("case 의 designIndex 는 ").Append(designIndex).Append(" 이다. 다른 TC 는 만들지 않는다.\n")
+              .Append("코드로 옮길 수 있으면 {\"case\": {...}} 를, 옮길 수 없으면 {\"unconvertible\": \"카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 밝힌 사유 한 문장\"} 을 출력한다.\n");
+            if (!string.IsNullOrEmpty(previousFeedback))
+                sb.Append("이번에는 변환 불가를 고를 수 없다. 아래 문제를 고쳐 case 를 출력한다.\n");
+            if (reasoning)
+                sb.Append("맨 앞의 reasoning 에 먼저 3~5문장으로 정리한다: 확인할 값과 그 기대값, 만들 객체와 순서(create, on, awake), 준비에 필요한 setField 나 호출, 부를 메서드가 공개인지 비공개인지와 Time.deltaTime 을 읽는지. 그다음 그 정리대로 case 를 쓴다.\n");
+            AppendFeedback(sb, previousFeedback);
+
+            var system = Stage2Sys(autoEvidence).Replace(Stage2CasesRule, Stage2SingleRule);
+            return new Prompt { System = WithKnowledge(system), User = sb.ToString() };
+        }
+
+        private const string Stage2CasesRule =
+            "2. TC 설계의 각 TC 를 case 하나로 만들고 designIndex 에 그 TC 의 순서(0부터)를 쓴다. TC 를 코드로 옮길 수 없으면 case 로 만들지 말고 unconvertible 배열에 {\"designIndex\": 순서, \"reason\": 사유 한 문장}으로 적는다. 사유에는 카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 구체적으로 쓴다. 모든 TC 가 변환 불가이면 cases 는 빈 배열로 두고 unconvertible 만 채운다. 사유 없이 cases 를 비우지 않는다.";
+
+        private const string Stage2SingleRule =
+            "2. 요청에서 지정한 TC 하나만 case 로 만든다. 코드로 옮길 수 없으면 case 대신 unconvertible 에 사유 한 문장을 쓴다. 사유에는 카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 구체적으로 쓴다.";
+
+        private static string Stage2Sys(bool autoEvidence) =>
+            autoEvidence ? Stage2System.Replace(" 근거 문구는 글자 그대로 복사한다.", " 근거(evidence)는 쓰지 않는다. 코드가 TC 설계의 근거를 붙인다.") : Stage2System;
+
+        private static string Guide(bool autoEvidence)
+        {
+            if (!autoEvidence) return OpGuide;
+            return OpGuide
+                .Replace(",\"evidence\":\"근거\"", "")
+                .Replace("  evidence 는 요구사항 표 또는 TC 설계의 evidence.quote 에서 글자 그대로 복사한다. 모든 expect 에 필요하다.", "  expect 에는 evidence 를 쓰지 않는다. 근거는 코드가 TC 설계에서 붙인다.")
+                .Replace("검증 대상이 아니므로 evidence 는 없고, ", "");
+        }
+
+        private static string Example(bool autoEvidence, bool single)
+        {
+            var e = autoEvidence ? FormatExample.Replace(", \"evidence\": \"(본문에서 복사한 문구)\"", "") : FormatExample;
+            if (!single) return e;
+            var start = e.IndexOf("    {\n      \"name\"", StringComparison.Ordinal);
+            var end = e.IndexOf("\n    }\n  ]", StringComparison.Ordinal);
+            if (start < 0 || end < 0) return e;
+            var caseBody = e.Substring(start, end - start + 6).Replace("\n    ", "\n  ");
+            return "형식 예시(가상의 클래스이며 내용을 따라 하지 말고 모양만 참고한다)\n{\n  \"case\": " + caseBody.Substring(4) + "\n}";
         }
 
         // ---------------------------------------------------------------- 묶음 호출(granularity = module | all)

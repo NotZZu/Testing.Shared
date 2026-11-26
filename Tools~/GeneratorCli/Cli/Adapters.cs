@@ -196,7 +196,10 @@ namespace Testing.Shared.Generator.Cli
                     Adapters.Obj("role", "user", "content", r.User),
                 },
                 "max_tokens", (double)p.MaxOutputTokens);
-            if (p.JsonMode == "json") body["response_format"] = Adapters.Obj("type", "json_object");
+            if (!string.IsNullOrEmpty(r.JsonSchema))   // 파이프라인은 구조화 출력을 켰을 때만 스키마를 넣는다
+                body["response_format"] = Adapters.Obj("type", "json_schema",
+                    "json_schema", Adapters.Obj("name", "output", "strict", true, "schema", Json.Parse(r.JsonSchema)));
+            else if (p.JsonMode == "json") body["response_format"] = Adapters.Obj("type", "json_object");
             if (p.Temperature.HasValue) body["temperature"] = p.Temperature.Value;
             Adapters.Merge(body, p.ExtraBody);
 

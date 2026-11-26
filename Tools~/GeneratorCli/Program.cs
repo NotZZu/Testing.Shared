@@ -15,6 +15,8 @@ namespace Testing.Shared.Generator.Cli
   generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...]
            [--granularity requirement|module|all] [--out out] [--budget-krw 3000] [--retries 2]
            [--allow-unpriced true] [--knowledge <참고 지식 파일>]
+           [--evidence-ref true] [--plan-per-case true] [--reasoning true] [--structured true|false]
+           (작은 로컬 모델용: 근거 번호 선택, TC 단위 2단계 호출, 준비 순서 먼저 쓰기, JSON 스키마 강제)
   render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시]
            (모델 호출 없이 <아이디>.design.json, <아이디>.plan.json 을 검증하고 시험 코드로 바꿈)
   prompt2  --data <입력 폴더> --plans <JSON 폴더> --reqs 아이디,...  (2단계 프롬프트를 그대로 출력. 모델 호출 없음)
@@ -95,6 +97,10 @@ namespace Testing.Shared.Generator.Cli
                         if (o.TryGetValue("budget-krw", out var b)) opt.BudgetKrw = double.Parse(b, System.Globalization.CultureInfo.InvariantCulture);
                         if (o.TryGetValue("retries", out var r)) opt.MaxRetries = int.Parse(r);
                         if (o.TryGetValue("allow-unpriced", out var au)) opt.AllowUnpriced = au == "true";
+                        if (o.TryGetValue("evidence-ref", out var er)) opt.EvidenceRefs = er == "true";
+                        if (o.TryGetValue("plan-per-case", out var ppc)) opt.PlanPerCase = ppc == "true";
+                        if (o.TryGetValue("reasoning", out var rs)) opt.Reasoning = rs == "true";
+                        if (o.TryGetValue("structured", out var st)) opt.Structured = st == "true";
                         return Commands.Generate(cfg, inputs, opt, env);
                     }
 

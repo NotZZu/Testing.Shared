@@ -461,7 +461,14 @@ namespace Testing.Shared.Generator
 
             var v = RequireObject(vars, step.Target, path + ".target", result);
             if (v != null && step.Field != null && catalog.FindInjectField(v.ClassName, step.Field) == null)
-                result.Add(path + ".field", v.ClassName + " 의 주입 가능 필드 목록에 없다: " + step.Field);
+            {
+                var pub = catalog.FindMember(v.ClassName, step.Field);
+                if (pub != null && pub.IsPublic && pub.MemberKind == "field")
+                    result.Add(path + ".field", step.Field + " 는 " + v.ClassName + " 의 공개 필드라 setField 로 넣지 않는다. 만들 때 create 의 fields 에 넣는다: "
+                        + "{\"op\":\"create\",\"as\":\"" + step.Target + "\",\"type\":\"" + v.ClassName + "\",\"fields\":{\"" + step.Field + "\": 값}}");
+                else
+                    result.Add(path + ".field", v.ClassName + " 의 주입 가능 필드 목록에 없다: " + step.Field);
+            }
 
             if (v != null && step.Field != null) v.SetFields.Add(step.Field);
 

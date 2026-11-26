@@ -25,6 +25,10 @@ namespace Testing.Shared.Generator.Cli
         public double BudgetKrw = double.MaxValue;
         public int MaxRetries = 2;
         public bool AllowUnpriced;          // 단가를 모르는 API 모델은 예산 상한이 듣지 않으므로 기본은 거부
+        public bool EvidenceRefs;           // 1단계 근거를 번호로 고르고 2단계 근거는 TC 설계에서 채움
+        public bool PlanPerCase;            // 2단계를 TC 하나씩 호출
+        public bool Reasoning;              // TC 단위 2단계에서 reasoning 칸을 먼저 쓰게 함
+        public bool? Structured;            // 지정하면 프로필의 structured 값을 덮어씀
     }
 
     public static class Commands
@@ -216,7 +220,7 @@ namespace Testing.Shared.Generator.Cli
             Directory.CreateDirectory(outDir);
 
             var ledger = new RunLedger { BudgetKrw = opt.BudgetKrw };
-            var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries };
+            var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs, PlanPerCase = opt.PlanPerCase, Reasoning = opt.Reasoning };
             var batch = new BatchResult { Granularity = opt.Granularity };
             string stopped = null;
             var clock = System.Diagnostics.Stopwatch.StartNew();

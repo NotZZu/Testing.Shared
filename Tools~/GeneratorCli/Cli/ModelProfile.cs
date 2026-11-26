@@ -17,6 +17,7 @@ namespace Testing.Shared.Generator.Cli
         public string JsonMode = "none";    // json | none
         public int MaxOutputTokens = 8192;
         public double? Temperature;         // 비우면 요청에 넣지 않는다
+        public bool Structured;             // 서버가 JSON 스키마 강제(response_format json_schema)를 지원하면 true
         public string PriceCurrency = "USD";
         public double PriceInPerM;
         public double PriceOutPerM;
@@ -97,6 +98,7 @@ namespace Testing.Shared.Generator.Cli
                 if (Str(o, "jsonMode") != null) p.JsonMode = Str(o, "jsonMode");
                 if (o.TryGetValue("maxOutputTokens", out var mo) && mo is double m) p.MaxOutputTokens = (int)m;
                 if (o.TryGetValue("temperature", out var te) && te is double tv) p.Temperature = tv;
+                if (o.TryGetValue("structured", out var su) && su is bool sb) p.Structured = sb;
                 if (o.TryGetValue("extraBody", out var eb) && eb is Dictionary<string, object> ebo) p.ExtraBody = ebo;
 
                 if (o.TryGetValue("price", out var pv) && pv is Dictionary<string, object> po)

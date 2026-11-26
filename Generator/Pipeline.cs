@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Testing.Shared.Generator
@@ -11,6 +12,9 @@ namespace Testing.Shared.Generator
         public string Stage;          // "design" | "plan"
         public string RequirementId;
         public int Attempt;           // 0 부터
+
+        /// <summary>구조화 출력을 지원하는 서버에 넘길 JSON 스키마(직렬화된 글). 없으면 null.</summary>
+        public string JsonSchema;
     }
 
     public sealed class LlmResponse
@@ -53,6 +57,18 @@ namespace Testing.Shared.Generator
     {
         /// <summary>서식·검증 위반 시 다시 받는 최대 횟수(첫 시도 제외). 네트워크 재시도와는 별개다.</summary>
         public int MaxRetries = 2;
+
+        /// <summary>응답 모양을 JSON 스키마로 강제한다(서버가 지원할 때). 이름 목록은 이번 요구사항의 카탈로그로 한정한다.</summary>
+        public bool Structured;
+
+        /// <summary>1단계 근거를 번호로 고르게 하고, 2단계 expect 근거는 TC 설계의 근거로 채운다.</summary>
+        public bool EvidenceRefs;
+
+        /// <summary>2단계를 TC 하나씩 부른다. 출력이 짧아져 작은 모델이 형식을 덜 틀린다.</summary>
+        public bool PlanPerCase;
+
+        /// <summary>TC 단위 2단계에서 case 앞에 reasoning(준비 순서와 확인할 값을 먼저 적는 칸)을 쓰게 한다.</summary>
+        public bool Reasoning;
     }
 
     /// <summary>요구사항 1건을 1단계(TC 설계) → 2단계(실행 계획)로 처리한다.</summary>
@@ -62,26 +78,38 @@ namespace Testing.Shared.Generator
             IList<string> targetClasses, bool designOnly, PipelineOptions options)
         {
             var result = new RequirementResult { RequirementId = req.Id };
+            var evidence = options.EvidenceRefs ? EvidenceList.From(req.Stage1Corpus) : null;
+            var schema1 = options.Structured ? Schemas.Stage1(req.Id, evidence) : null;
 
             // 1단계
             TcDesign design = null;
             var feedback = (string)null;
             for (var attempt = 0; attempt <= options.MaxRetries; attempt++)
             {
-                var prompt = PromptBuilder.BuildStage1(req, feedback);
-                var response = Call(client, prompt, "design", req.Id, attempt, result.Design1);
+                var prompt = PromptBuilder.BuildStage1(req, feedback, evidence);
+                var response = Call(client, prompt, "design", req.Id, attempt, result.Design1, schema1);
 
-                var vr = ParseAndValidate(response.Text, out var json, parsed =>
-                    TcDesignValidator.Validate(parsed, req.Id, req.Stage1Corpus, out design));
+                string json = null;
+                var vr = ParseAndValidate(response.Text, out var raw, parsed =>
+                {
+                    var pre = new ValidationResult();
+                    ResponseNormalizer.SetRequirementId(parsed, req.Id);
+                    ResponseNormalizer.ResolveEvidenceRefs(parsed, evidence, pre);
+                    json = Json.ReSerialize(parsed);
+                    var v = TcDesignValidator.Validate(parsed, req.Id, req.Stage1Corpus, out design);
+                    pre.AddRange(v.Issues);
+                    return pre;
+                });
 
                 if (vr.IsValid)
                 {
                     result.Design1.Ok = true;
-                    result.Design1.Json = json;
+                    result.Design1.Json = json ?? raw;
                     result.Design = design;
                     break;
                 }
 
+                design = null;
                 feedback = vr.ToFeedback();
                 result.Design1.Feedbacks.Add(feedback);
             }
@@ -91,40 +119,132 @@ namespace Testing.Shared.Generator
             // 2단계: 근거 문구는 요구사항 표 또는 1단계에서 이미 확인된 문구에서만 인용할 수 있다.
             var corpus2 = new StringBuilder(req.RowText);
             foreach (var tc in design.TestCases) corpus2.Append('\n').Append(tc.EvidenceQuote);
+            var classes = targetClasses.ToList();
             var catalogText = catalog.ToPromptText(targetClasses);
             if (!ContainsClass(catalogText, "FakeIntentSource") && NeedsFakeInput(targetClasses))
+            {
                 catalogText += catalog.ToPromptText(new[] { "FakeIntentSource" });
+                classes.Add("FakeIntentSource");
+            }
 
-            feedback = null;
+            var quotes = design.TestCases.Select(t => t.EvidenceQuote).ToList();
+            if (options.PlanPerCase) RunPlanPerCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, quotes, options, result);
+            else RunPlanWhole(client, req, catalog, classes, catalogText, corpus2.ToString(), design, quotes, options, result);
+            return result;
+        }
+
+        private static void RunPlanWhole(ILlmClient client, RequirementInput req, ApiCatalog catalog, IList<string> classes, string catalogText,
+            string corpus2, TcDesign design, IList<string> quotes, PipelineOptions options, RequirementResult result)
+        {
+            var schema2 = options.Structured ? Schemas.Stage2(req.Id, design.TestCases.Count, catalog, classes, options.EvidenceRefs) : null;
+            string feedback = null;
             for (var attempt = 0; attempt <= options.MaxRetries; attempt++)
             {
-                var prompt = PromptBuilder.BuildStage2(req, result.Design1.Json, catalogText, feedback);
-                var response = Call(client, prompt, "plan", req.Id, attempt, result.Plan2);
+                var prompt = PromptBuilder.BuildStage2(req, result.Design1.Json, catalogText, feedback, options.EvidenceRefs);
+                var response = Call(client, prompt, "plan", req.Id, attempt, result.Plan2, schema2);
 
                 ExecPlan plan = null;
-                var vr = ParseAndValidate(response.Text, out var json, parsed =>
-                    ExecPlanValidator.Validate(parsed, req.Id, design.TestCases.Count, catalog, corpus2.ToString(), out plan));
+                string json = null;
+                var vr = ParseAndValidate(response.Text, out var raw, parsed =>
+                {
+                    ResponseNormalizer.SetRequirementId(parsed, req.Id);
+                    if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(parsed, quotes);
+                    json = Json.ReSerialize(parsed);
+                    return ExecPlanValidator.Validate(parsed, req.Id, design.TestCases.Count, catalog, corpus2, out plan);
+                });
 
                 if (vr.IsValid)
                 {
                     result.Plan2.Ok = true;
-                    result.Plan2.Json = json;
+                    result.Plan2.Json = json ?? raw;
                     result.Plan = plan;
-                    break;
+                    return;
                 }
 
                 feedback = vr.ToFeedback();
                 result.Plan2.Feedbacks.Add(feedback);
             }
-
-            return result;
         }
 
-        private static LlmResponse Call(ILlmClient client, PromptBuilder.Prompt prompt, string stage, string id, int attempt, StageReport report)
+        /// <summary>TC 하나씩 변환한다. 모든 TC 가 case 나 변환 불가로 통과해야 요구사항이 통과한다.</summary>
+        private static void RunPlanPerCase(ILlmClient client, RequirementInput req, ApiCatalog catalog, IList<string> classes, string catalogText,
+            string corpus2, TcDesign design, IList<string> quotes, PipelineOptions options, RequirementResult result)
+        {
+            var cases = new List<object>();
+            var unconvertible = new List<object>();
+            var names = new HashSet<string>();
+
+            for (var i = 0; i < design.TestCases.Count; i++)
+            {
+                string feedback = null;
+                var ok = false;
+                for (var attempt = 0; attempt <= options.MaxRetries && !ok; attempt++)
+                {
+                    // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
+                    var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0) : null;
+                    var prompt = PromptBuilder.BuildStage2Case(req, result.Design1.Json, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning);
+                    var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, result.Plan2, schema);
+
+                    Dictionary<string, object> wrapped = null;
+                    var firstTry = attempt == 0;
+                    var vr = ParseAndValidate(response.Text, out _, parsed =>
+                    {
+                        var pre = new ValidationResult();
+                        wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
+                        if (wrapped == null) return pre;
+                        if (!firstTry && wrapped.ContainsKey("unconvertible"))
+                        {
+                            pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");
+                            return pre;
+                        }
+                        if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(wrapped, quotes);
+                        var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
+                        pre.AddRange(v.Issues);
+                        return pre;
+                    });
+
+                    if (vr.IsValid)
+                    {
+                        ok = true;
+                        foreach (var c in ((List<object>)wrapped["cases"]).OfType<Dictionary<string, object>>())
+                        {
+                            // 다른 TC 를 따로 불렀으니 이름이 겹칠 수 있다. 겹치면 뒤에 순서를 붙인다(의미는 바뀌지 않는다).
+                            var name = c["name"] as string;
+                            if (name != null && !names.Add(name)) { name = name + "_" + i; names.Add(name); c["name"] = name; }
+                            cases.Add(c);
+                        }
+                        if (wrapped.TryGetValue("unconvertible", out var u) && u is List<object> ul) unconvertible.AddRange(ul);
+                    }
+                    else
+                    {
+                        feedback = vr.ToFeedback();
+                        result.Plan2.Feedbacks.Add("TC " + i + ": " + feedback);
+                    }
+                }
+
+                if (!ok) return;    // TC 하나라도 끝내 실패하면 요구사항은 실패
+            }
+
+            var plan = new Dictionary<string, object> { { "requirementId", req.Id }, { "cases", cases } };
+            if (unconvertible.Count > 0) plan["unconvertible"] = unconvertible;
+            var final = ExecPlanValidator.Validate(plan, req.Id, design.TestCases.Count, catalog, corpus2, out var merged);
+            if (!final.IsValid)
+            {
+                result.Plan2.Feedbacks.Add("합친 계획: " + final.ToFeedback());
+                return;
+            }
+
+            result.Plan2.Ok = true;
+            result.Plan2.Json = Json.ReSerialize(plan);
+            result.Plan = merged;
+        }
+
+        private static LlmResponse Call(ILlmClient client, PromptBuilder.Prompt prompt, string stage, string id, int attempt, StageReport report,
+            string schema = null)
         {
             var response = client.Complete(new LlmRequest
             {
-                System = prompt.System, User = prompt.User, Stage = stage, RequirementId = id, Attempt = attempt,
+                System = prompt.System, User = prompt.User, Stage = stage, RequirementId = id, Attempt = attempt, JsonSchema = schema,
             });
 
             report.Attempts++;

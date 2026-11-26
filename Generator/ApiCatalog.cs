@@ -111,6 +111,9 @@ namespace Testing.Shared.Generator
 
         public IEnumerable<CatalogClass> Classes => _classes.Values;
 
+        /// <summary>카탈로그가 아는 열거형 이름 전부.</summary>
+        public IEnumerable<string> EnumTypeNames => _enumNamespaces.Keys.Union(_enumValues.Keys);
+
         public static ApiCatalog FromJson(object parsed)
         {
             var root = parsed as Dictionary<string, object>;
