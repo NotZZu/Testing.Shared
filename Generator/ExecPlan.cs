@@ -919,6 +919,25 @@ namespace Testing.Shared.Generator
                 return pv;
             }
 
+            if (o.ContainsKey("expr"))
+            {
+                // 사칙연산 식. 작은 모델은 소수 계산을 자주 틀리므로 식으로 받고 값은 여기서 계산한다(렌더링은 계산한 숫자).
+                if (c.Object(o, path, new[] { "expr" }, new string[0]) == null) return null;
+                var ex = c.String(o, "expr", path);
+                if (ex == null) return null;
+                if (ex.Length > 80 || !System.Text.RegularExpressions.Regex.IsMatch(ex, @"^[0-9.+\-*/() ]+$") || !ex.Any(char.IsDigit))
+                {
+                    result.Add(path + ".expr", "숫자와 + - * / ( ) 만 쓴 식이어야 한다: " + ex);
+                    return null;
+                }
+                if (!Arith.TryEval(ex, out var val) || double.IsNaN(val) || double.IsInfinity(val))
+                {
+                    result.Add(path + ".expr", "계산할 수 없는 식이다: " + ex);
+                    return null;
+                }
+                return new PlanValue { Kind = ValueKind.Number, Number = val, Text = ex };
+            }
+
             if (o.ContainsKey("vec3"))
             {
                 if (c.Object(o, path, new[] { "vec3" }, new string[0]) == null) return null;
@@ -965,6 +984,70 @@ namespace Testing.Shared.Generator
 
             result.Add(path, "알 수 없는 값 객체다(받은 키: " + string.Join(", ", o.Keys) + "). {ref}, {vec3}, {enum,name}, {nameof} 중 하나여야 한다");
             return null;
+        }
+    }
+    /// <summary>숫자와 + - * / ( ) 로 된 식을 계산한다. 실패하면 false.</summary>
+    public static class Arith
+    {
+        public static bool TryEval(string text, out double value)
+        {
+            value = 0;
+            var pos = 0;
+            try
+            {
+                value = Expr(text, ref pos);
+                Skip(text, ref pos);
+                return pos == text.Length;
+            }
+            catch (FormatException) { return false; }
+        }
+
+        private static void Skip(string s, ref int p) { while (p < s.Length && s[p] == ' ') p++; }
+
+        private static double Expr(string s, ref int p)
+        {
+            var v = Term(s, ref p);
+            for (Skip(s, ref p); p < s.Length && (s[p] == '+' || s[p] == '-'); Skip(s, ref p))
+            {
+                var op = s[p++];
+                var r = Term(s, ref p);
+                v = op == '+' ? v + r : v - r;
+            }
+            return v;
+        }
+
+        private static double Term(string s, ref int p)
+        {
+            var v = Factor(s, ref p);
+            for (Skip(s, ref p); p < s.Length && (s[p] == '*' || s[p] == '/'); Skip(s, ref p))
+            {
+                var op = s[p++];
+                var r = Factor(s, ref p);
+                v = op == '*' ? v * r : v / r;
+            }
+            return v;
+        }
+
+        private static double Factor(string s, ref int p)
+        {
+            Skip(s, ref p);
+            if (p >= s.Length) throw new FormatException();
+            if (s[p] == '-') { p++; return -Factor(s, ref p); }
+            if (s[p] == '(')
+            {
+                p++;
+                var v = Expr(s, ref p);
+                Skip(s, ref p);
+                if (p >= s.Length || s[p] != ')') throw new FormatException();
+                p++;
+                return v;
+            }
+            var start = p;
+            while (p < s.Length && (char.IsDigit(s[p]) || s[p] == '.')) p++;
+            if (start == p) throw new FormatException();
+            if (!double.TryParse(s.Substring(start, p - start), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
+                throw new FormatException();
+            return n;
         }
     }
 }

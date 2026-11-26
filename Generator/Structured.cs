@@ -574,6 +574,7 @@ namespace Testing.Shared.Generator
                 O("type", "boolean"),
                 refValue,
                 Obj(O("vec3", O("type", "array", "items", O("type", "number"), "minItems", 3.0, "maxItems", 3.0)), "vec3"),
+                Obj(O("expr", O("type", "string", "pattern", "^[0-9.+\\-*/() ]+$", "maxLength", 60.0)), "expr"),
             };
 
             foreach (var t in catalog.EnumTypeNames)

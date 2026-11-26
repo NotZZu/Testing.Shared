@@ -166,5 +166,15 @@ namespace Testing.Shared.Generator.Tests
             var all = Schemas.Stage2Case(Fx.Catalog, classes, true, 0);
             Assert.That(all, Does.Contain("\"measureDt\""));
         }
+        [Test]
+        public void 사칙연산_식은_검증기가_계산해_숫자로_쓴다()
+        {
+            Assert.That(Arith.TryEval("0.5 / 1.9", out var a), Is.True);
+            Assert.That(a, Is.EqualTo(0.5 / 1.9).Within(1e-12));
+            Assert.That(Arith.TryEval("-(2 + 3) * 0.45", out var b), Is.True);
+            Assert.That(b, Is.EqualTo(-2.25).Within(1e-12));
+            Assert.That(Arith.TryEval("2 +", out _), Is.False);
+            Assert.That(Arith.TryEval("(1", out _), Is.False);
+        }
     }
 }

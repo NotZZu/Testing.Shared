@@ -244,7 +244,8 @@ EditMode 시험 준비 규칙
 @"변수 이름 규칙(지키지 않으면 출력할 수 없다)
 - 객체 변수는 클래스 이름의 첫 글자만 소문자로 바꾼다. IngredientItem 은 ingredientItem, CuttingStation 은 cuttingStation 이다. 같은 클래스를 두 개 만들면 두 번째는 ingredientItem2 다.
 - 호출 결과를 받는 변수는 result, result2 이고 measureDt 의 변수는 dt 다.
-- 메서드, 주입 필드, 읽을 멤버는 그 변수의 클래스(와 기본 클래스)에 있는 것만 쓸 수 있다.";
+- 메서드, 주입 필드, 읽을 멤버는 그 변수의 클래스(와 기본 클래스)에 있는 것만 쓸 수 있다.
+- 계산이 필요한 숫자 값(기대값 등)은 직접 계산하지 말고 {""expr"": ""0.5 / 1.9""} 처럼 사칙연산 식으로 쓴다. 코드가 계산한다.";
 
         private const string Stage2CasesRule =
             "2. TC 설계의 각 TC 를 case 하나로 만들고 designIndex 에 그 TC 의 순서(0부터)를 쓴다. TC 를 코드로 옮길 수 없으면 case 로 만들지 말고 unconvertible 배열에 {\"designIndex\": 순서, \"reason\": 사유 한 문장}으로 적는다. 사유에는 카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 구체적으로 쓴다. 모든 TC 가 변환 불가이면 cases 는 빈 배열로 두고 unconvertible 만 채운다. 사유 없이 cases 를 비우지 않는다.";
