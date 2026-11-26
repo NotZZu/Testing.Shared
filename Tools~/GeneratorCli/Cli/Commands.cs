@@ -253,6 +253,41 @@ namespace Testing.Shared.Generator.Cli
             return stopped == null ? 0 : 3;
         }
 
+        /// <summary>
+        /// 실행 결과로 고치기. failures 파일은 {"FR-X-001": {"0": "실패 메시지", ...}} 모양(키는 TC 순서).
+        /// 실패한 case 만 다시 만들고, 고친 요구사항의 design/plan JSON 을 출력 폴더에 쓴다.
+        /// </summary>
+        public static int Repair(ModelConfig cfg, GenerationInputs inputs, GenerateOptions opt, string plansDir, string failuresPath, CommandEnvironment env)
+        {
+            var p = cfg.Find(opt.ProfileName);
+            if (p == null || !p.IsLocal) { env.Out.WriteLine("로컬 프로필만 지원: " + opt.ProfileName); return 2; }
+            var failures = (Dictionary<string, object>)Json.Parse(File.ReadAllText(failuresPath, Encoding.UTF8));
+            var outDir = Path.Combine(opt.OutDir, p.Name);
+            Directory.CreateDirectory(outDir);
+            var ledger = new RunLedger();
+            var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs,
+                PlanPerCase = true, Reasoning = opt.Reasoning, RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints,
+                Examples = opt.SelfExamples ? new ExampleBank() : null };
+
+            var ok = 0;
+            using (var client = new HttpLlmClient(p, cfg, "", env.HandlerFactory(), ledger, Path.Combine(outDir, "raw"), env.Sleep))
+            {
+                foreach (var item in inputs.Items(failures.Keys.ToList()))
+                {
+                    var id = item.Requirement.Id;
+                    var fmap = ((Dictionary<string, object>)failures[id]).ToDictionary(kv => int.Parse(kv.Key), kv => kv.Value as string ?? "");
+                    var design = File.ReadAllText(Path.Combine(plansDir, id + ".design.json"), Encoding.UTF8);
+                    var plan = File.ReadAllText(Path.Combine(plansDir, id + ".plan.json"), Encoding.UTF8);
+                    var r = GenerationPipeline.Repair(client, item.Requirement, inputs.Catalog, item.TargetClasses ?? inputs.TargetClassesOf(id), design, plan, fmap, pipeline);
+                    File.WriteAllText(Path.Combine(outDir, id + ".design.json"), design, new UTF8Encoding(false));
+                    if (r.Plan2.Ok) { File.WriteAllText(Path.Combine(outDir, id + ".plan.json"), r.Plan2.Json, new UTF8Encoding(false)); ok++; }
+                    env.Out.WriteLine((r.Plan2.Ok ? "[고침] " : "[실패] ") + id + (r.Plan2.Ok ? "" : ": " + string.Join(" / ", r.Plan2.Feedbacks).Replace("\n", " ")));
+                }
+            }
+            env.Out.WriteLine("고친 요구사항 " + ok + "/" + failures.Count + ", 호출 " + ledger.Records.Count + "회");
+            return 0;
+        }
+
         private static void WriteOutputs(ModelProfile p, ModelConfig cfg, GenerationInputs inputs, BatchResult batch, RunLedger ledger,
             string outDir, string stopped, CommandEnvironment env, TimeSpan elapsed = default(TimeSpan))
         {

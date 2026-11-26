@@ -190,69 +190,86 @@ namespace Testing.Shared.Generator
         private static void RunPlanPerCase(ILlmClient client, RequirementInput req, ApiCatalog catalog, IList<string> classes, string catalogText,
             string corpus2, TcDesign design, IList<string> quotes, PipelineOptions options, RequirementResult result)
         {
+            var wrappedList = new List<Dictionary<string, object>>();
+            for (var i = 0; i < design.TestCases.Count; i++)
+            {
+                var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2, design, result.Design1.Json, quotes, options, result.Plan2, i, null);
+                if (w == null) return;    // TC 하나라도 끝내 실패하면 요구사항은 실패
+                wrappedList.Add(w);
+            }
+            MergeCases(req, catalog, corpus2, design, wrappedList, result);
+        }
+
+        /// <summary>TC 하나를 case(또는 변환 불가)로 바꾼다. 재시도를 다 써도 검증을 못 넘으면 null.</summary>
+        private static Dictionary<string, object> ConvertCase(ILlmClient client, RequirementInput req, ApiCatalog catalog, IList<string> classes,
+            string catalogText, string corpus2, TcDesign design, string designJson, IList<string> quotes, PipelineOptions options, StageReport report,
+            int i, string initialFeedback)
+        {
+            var feedback = initialFeedback;
+            for (var attempt = 0; attempt <= options.MaxRetries; attempt++)
+            {
+                // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
+                // 진입점 분석이 B2(Update 안에서 Time.deltaTime 을 읽음)가 아니면 measureDt 와 expectedMinus 를 스키마에서 뺀다.
+                var allowDt = !(options.SeamHints && !string.IsNullOrEmpty(req.SeamClass) && req.SeamClass != "B2");
+                var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0, allowDt,
+                    options.SeamHints ? req.SeamMethods : null) : null;
+                var examples = options.Examples?.Find(classes, req.Id, i);
+                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints);
+                var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, report, schema);
+
+                Dictionary<string, object> wrapped = null;
+                var firstTry = attempt == 0;
+                var vr = ParseAndValidate(response.Text, out _, parsed =>
+                {
+                    var pre = new ValidationResult();
+                    wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
+                    if (wrapped == null) return pre;
+                    ResponseNormalizer.FixVariableStrings(wrapped);
+                    ResponseNormalizer.RenameShadowedResults(wrapped);
+                    ResponseNormalizer.FixPatterns(wrapped);
+                    ResponseNormalizer.DropVoidResults(wrapped, catalog);
+                    if (!firstTry && wrapped.ContainsKey("unconvertible"))
+                    {
+                        pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");
+                        return pre;
+                    }
+                    if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(wrapped, quotes);
+                    var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
+                    pre.AddRange(v.Issues);
+                    if (options.SeamHints) CheckEntryPoint(wrapped, req, pre);
+                    return pre;
+                });
+
+                if (vr.IsValid)
+                {
+                    foreach (var c in ((List<object>)wrapped["cases"]).OfType<Dictionary<string, object>>())
+                        options.Examples?.Add(req.Id, i, c);
+                    return wrapped;
+                }
+
+                feedback = (initialFeedback ?? "") + vr.ToFeedback();
+                report.Feedbacks.Add("TC " + i + ": " + vr.ToFeedback());
+            }
+            return null;
+        }
+
+        private static void MergeCases(RequirementInput req, ApiCatalog catalog, string corpus2, TcDesign design,
+            IList<Dictionary<string, object>> wrappedList, RequirementResult result)
+        {
             var cases = new List<object>();
             var unconvertible = new List<object>();
             var names = new HashSet<string>();
-
-            for (var i = 0; i < design.TestCases.Count; i++)
+            foreach (var wrapped in wrappedList)
             {
-                string feedback = null;
-                var ok = false;
-                for (var attempt = 0; attempt <= options.MaxRetries && !ok; attempt++)
+                foreach (var c in ((List<object>)wrapped["cases"]).OfType<Dictionary<string, object>>())
                 {
-                    // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
-                    // 진입점 분석이 B2(Update 안에서 Time.deltaTime 을 읽음)가 아니면 measureDt 와 expectedMinus 를 스키마에서 뺀다.
-                    var allowDt = !(options.SeamHints && !string.IsNullOrEmpty(req.SeamClass) && req.SeamClass != "B2");
-                    var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0, allowDt,
-                        options.SeamHints ? req.SeamMethods : null) : null;
-                    var examples = options.Examples?.Find(classes, req.Id, i);
-                    var prompt = PromptBuilder.BuildStage2Case(req, result.Design1.Json, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints);
-                    var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, result.Plan2, schema);
-
-                    Dictionary<string, object> wrapped = null;
-                    var firstTry = attempt == 0;
-                    var vr = ParseAndValidate(response.Text, out _, parsed =>
-                    {
-                        var pre = new ValidationResult();
-                        wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
-                        if (wrapped == null) return pre;
-                        ResponseNormalizer.FixVariableStrings(wrapped);
-                        ResponseNormalizer.RenameShadowedResults(wrapped);
-                        ResponseNormalizer.FixPatterns(wrapped);
-                        ResponseNormalizer.DropVoidResults(wrapped, catalog);
-                        if (!firstTry && wrapped.ContainsKey("unconvertible"))
-                        {
-                            pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");
-                            return pre;
-                        }
-                        if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(wrapped, quotes);
-                        var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
-                        pre.AddRange(v.Issues);
-                        if (options.SeamHints) CheckEntryPoint(wrapped, req, pre);
-                        return pre;
-                    });
-
-                    if (vr.IsValid)
-                    {
-                        ok = true;
-                        foreach (var c in ((List<object>)wrapped["cases"]).OfType<Dictionary<string, object>>())
-                        {
-                            // 다른 TC 를 따로 불렀으니 이름이 겹칠 수 있다. 겹치면 뒤에 순서를 붙인다(의미는 바뀌지 않는다).
-                            var name = c["name"] as string;
-                            if (name != null && !names.Add(name)) { name = name + "_" + i; names.Add(name); c["name"] = name; }
-                            cases.Add(c);
-                            options.Examples?.Add(req.Id, i, c);
-                        }
-                        if (wrapped.TryGetValue("unconvertible", out var u) && u is List<object> ul) unconvertible.AddRange(ul);
-                    }
-                    else
-                    {
-                        feedback = vr.ToFeedback();
-                        result.Plan2.Feedbacks.Add("TC " + i + ": " + feedback);
-                    }
+                    // 다른 TC 를 따로 불렀으니 이름이 겹칠 수 있다. 겹치면 뒤에 순서를 붙인다(의미는 바뀌지 않는다).
+                    var name = c["name"] as string;
+                    var idx = c.TryGetValue("designIndex", out var di) && di is double d ? (int)d : cases.Count;
+                    if (name != null && !names.Add(name)) { name = name + "_" + idx; names.Add(name); c["name"] = name; }
+                    cases.Add(c);
                 }
-
-                if (!ok) return;    // TC 하나라도 끝내 실패하면 요구사항은 실패
+                if (wrapped.TryGetValue("unconvertible", out var u) && u is List<object> ul) unconvertible.AddRange(ul);
             }
 
             var plan = new Dictionary<string, object> { { "requirementId", req.Id }, { "cases", cases } };
@@ -269,7 +286,62 @@ namespace Testing.Shared.Generator
             result.Plan = merged;
         }
 
-        [ThreadStatic] private static double? _retryTemperature;
+        /// <summary>
+        /// 실행 결과로 고치기: Unity 에서 실패한 case 만 실패 메시지를 피드백으로 주고 다시 만든다. 나머지 case 는 그대로 둔다.
+        /// failures 는 TC 순서(designIndex) → 실패 메시지. 다시 만든 case 도 검증기를 다시 통과해야 한다.
+        /// </summary>
+        public static RequirementResult Repair(ILlmClient client, RequirementInput req, ApiCatalog catalog, IList<string> targetClasses,
+            string designJson, string planJson, IDictionary<int, string> failures, PipelineOptions options)
+        {
+            var result = new RequirementResult { RequirementId = req.Id };
+            _retryTemperature = options.RetryTemperature;
+            var dv = TcDesignValidator.Validate(Json.Parse(designJson), req.Id, req.Stage1Corpus, out var design);
+            if (!dv.IsValid) { result.Design1.Feedbacks.Add(dv.ToFeedback()); return result; }
+            result.Design1.Ok = true; result.Design1.Json = designJson; result.Design = design;
+
+            var corpus2 = new StringBuilder(req.RowText);
+            foreach (var tc in design.TestCases) corpus2.Append('\n').Append(tc.EvidenceQuote);
+            var classes = targetClasses.ToList();
+            var catalogText = catalog.ToPromptText(targetClasses);
+            if (!ContainsClass(catalogText, "FakeIntentSource") && NeedsFakeInput(targetClasses))
+            {
+                catalogText += catalog.ToPromptText(new[] { "FakeIntentSource" });
+                classes.Add("FakeIntentSource");
+            }
+            var quotes = design.TestCases.Select(t => t.EvidenceQuote).ToList();
+
+            var old = (Dictionary<string, object>)Json.Parse(planJson);
+            var oldCases = ((List<object>)old["cases"]).OfType<Dictionary<string, object>>().ToList();
+            var oldUnc = old.TryGetValue("unconvertible", out var ou) && ou is List<object> oul ? oul.OfType<Dictionary<string, object>>().ToList() : new List<Dictionary<string, object>>();
+
+            var wrappedList = new List<Dictionary<string, object>>();
+            for (var i = 0; i < design.TestCases.Count; i++)
+            {
+                var prev = oldCases.FirstOrDefault(c => c.TryGetValue("designIndex", out var di) && di is double d && (int)d == i);
+                if (!failures.TryGetValue(i, out var message))
+                {
+                    var keep = new Dictionary<string, object> { { "requirementId", req.Id }, { "cases", new List<object>() } };
+                    if (prev != null) ((List<object>)keep["cases"]).Add(prev);
+                    else
+                    {
+                        var u = oldUnc.FirstOrDefault(x => x.TryGetValue("designIndex", out var di) && di is double d && (int)d == i);
+                        if (u == null) continue;
+                        keep["unconvertible"] = new List<object> { u };
+                    }
+                    wrappedList.Add(keep);
+                    continue;
+                }
+
+                var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
+                         + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
+                         + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n";
+                var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb);
+                if (w == null) return result;
+                wrappedList.Add(w);
+            }
+            MergeCases(req, catalog, corpus2.ToString(), design, wrappedList, result);
+            return result;
+        }
 
         /// <summary>
         /// 진입점 분석이 있는 요구사항은 그 진입점 메서드를 하나 이상 불러야 한다.
@@ -290,6 +362,8 @@ namespace Testing.Shared.Generator
                     issues.Add("cases[0].steps", "이 요구사항의 시험 진입점(" + string.Join(", ", req.SeamMethods) + ") 중 하나를 call 이나 invokePrivate 로 불러 그 결과를 확인해야 한다");
             }
         }
+
+        [ThreadStatic] private static double? _retryTemperature;
 
         private static LlmResponse Call(ILlmClient client, PromptBuilder.Prompt prompt, string stage, string id, int attempt, StageReport report,
             string schema = null)

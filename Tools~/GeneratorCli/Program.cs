@@ -19,6 +19,8 @@ namespace Testing.Shared.Generator.Cli
            (작은 로컬 모델용: 근거 번호 선택, TC 단위 2단계 호출, 준비 순서 먼저 쓰기, JSON 스키마 강제)
   render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시]
            (모델 호출 없이 <아이디>.design.json, <아이디>.plan.json 을 검증하고 시험 코드로 바꿈)
+  repair   (generate 와 같은 인자) --plans <JSON 폴더> --failures <실패.json>
+           (Unity 실행에서 실패한 case 만 실패 메시지를 주고 다시 만든다. 로컬 프로필 전용)
   prompt2  --data <입력 폴더> --plans <JSON 폴더> --reqs 아이디,...  (2단계 프롬프트를 그대로 출력. 모델 호출 없음)
 키는 프로필의 apiKeyEnv 환경 변수에서만 읽고 파일, 로그, 출력에는 쓰지 않음.";
 
@@ -87,6 +89,7 @@ namespace Testing.Shared.Generator.Cli
                         return 0;
                     }
 
+                    case "repair":
                     case "generate":
                     {
                         var inputs = GenerationInputs.Load(Require(o, "data"));
@@ -104,6 +107,7 @@ namespace Testing.Shared.Generator.Cli
                         if (o.TryGetValue("self-examples", out var se)) opt.SelfExamples = se == "true";
                         if (o.TryGetValue("seam-hints", out var sh)) opt.SeamHints = sh == "true";
                         if (o.TryGetValue("retry-temperature", out var rt)) opt.RetryTemperature = double.Parse(rt, System.Globalization.CultureInfo.InvariantCulture);
+                        if (cmd == "repair") return Commands.Repair(cfg, inputs, opt, Require(o, "plans"), Require(o, "failures"), env);
                         return Commands.Generate(cfg, inputs, opt, env);
                     }
 
