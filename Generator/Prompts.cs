@@ -21,6 +21,12 @@ namespace Testing.Shared.Generator
         /// <summary>시험 진입점 분석(seams.json 의 targets 와 note). 비어 있으면 쓰지 않는다.</summary>
         public string SeamHint;
 
+        /// <summary>seams.json 의 분류(A, B1, B2, B3, C, EXISTING). 없으면 null.</summary>
+        public string SeamClass;
+
+        /// <summary>진입점 분석에 적힌 메서드("Class.Method"). 비공개 메서드 호출을 여기로 한정할 때 쓴다.</summary>
+        public List<string> SeamMethods = new List<string>();
+
         /// <summary>1단계 근거 문구가 인용할 수 있는 전체 본문.</summary>
         public string Stage1Corpus => RowText + "\n" + SpecContext;
     }

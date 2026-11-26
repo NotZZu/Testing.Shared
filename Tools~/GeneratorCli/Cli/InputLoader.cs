@@ -13,6 +13,7 @@ namespace Testing.Shared.Generator.Cli
         public ApiCatalog Catalog;
         public Dictionary<string, Dictionary<string, object>> Requirements = new Dictionary<string, Dictionary<string, object>>();
         public Dictionary<string, Dictionary<string, object>> Seams = new Dictionary<string, Dictionary<string, object>>();
+        public Dictionary<string, string> SeamClassText = new Dictionary<string, string>();
         public string SpecContext;
         public List<string> AllIds = new List<string>();
         public List<string> ExtraUsings = new List<string>();
@@ -33,6 +34,8 @@ namespace Testing.Shared.Generator.Cli
 
             var seams = (Dictionary<string, object>)Json.Parse(Read(dir, "seams.json"));
             foreach (Dictionary<string, object> s in (List<object>)seams["items"]) g.Seams[(string)s["id"]] = s;
+            if (seams.TryGetValue("classes", out var sc) && sc is Dictionary<string, object> scd)
+                foreach (var kv in scd) g.SeamClassText[kv.Key] = kv.Value as string ?? "";
 
             var sections = (Dictionary<string, object>)((Dictionary<string, object>)Json.Parse(Read(dir, "context_sections.json")))["sections"];
             g.SpecContext = string.Join("\n\n", sections.Select(kv => kv.Key + "\n" + kv.Value));
@@ -85,10 +88,17 @@ namespace Testing.Shared.Generator.Cli
                 if (seam != null && seam.TryGetValue("targets", out var tg) && tg is List<object> tl)
                 {
                     var hint = new StringBuilder();
-                    foreach (var t in tl.OfType<string>()) hint.Append("- ").Append(t).Append('\n');
+                    foreach (var t in tl.OfType<string>())
+                    {
+                        hint.Append("- ").Append(t).Append('\n');
+                        foreach (Match mm in Regex.Matches(t, @"\b([A-Z][A-Za-z0-9]*)\.([A-Za-z_][A-Za-z0-9_]*)\s*\("))
+                            input.SeamMethods.Add(mm.Groups[1].Value + "." + mm.Groups[2].Value);
+                    }
                     var note = Col(seam, "note");
                     if (note.Length > 0) hint.Append("- 메모: ").Append(note).Append('\n');
+                    if (cls.Length > 0) hint.Append("- 분류 ").Append(cls).Append(SeamClassText.TryGetValue(cls, out var ct) && ct.Length > 0 ? ": " + ct : "").Append('\n');
                     input.SeamHint = hint.ToString();
+                    input.SeamClass = cls;
                 }
                 var targets = TargetClasses(seam);
                 // C 분류와, Core 카탈로그가 아직 없는 기존 시험 대상은 TC 설계만 만든다.

@@ -165,6 +165,36 @@ namespace Testing.Shared.Generator
         }
 
         /// <summary>
+        /// 값 자리에 변수 이름을 문자열로 쓴 경우({"args": ["ingredientDefinition"]}) 앞에서 만든 객체 변수를 가리키는 {"ref": 이름} 으로 바꾼다.
+        /// 객체 변수 이름과 글자까지 같은 문자열만 바꾼다. 그대로 두면 문자열 상수로 렌더링돼 컴파일 오류가 난다.
+        /// </summary>
+        public static void FixVariableStrings(object parsed)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var objects = new HashSet<string>();
+                foreach (var step in steps.OfType<Dictionary<string, object>>())
+                {
+                    if (step.TryGetValue("args", out var a) && a is List<object> args)
+                        for (var i = 0; i < args.Count; i++) args[i] = AsRef(args[i], objects);
+                    if (step.ContainsKey("value")) step["value"] = AsRef(step["value"], objects);
+                    if (step.ContainsKey("expected")) step["expected"] = AsRef(step["expected"], objects);
+                    if (step.TryGetValue("fields", out var f) && f is Dictionary<string, object> fields)
+                        foreach (var k in fields.Keys.ToList()) fields[k] = AsRef(fields[k], objects);
+
+                    if ((step.TryGetValue("op", out var op) && (op as string) == "create") && step.TryGetValue("as", out var name) && name is string n)
+                        objects.Add(n);
+                }
+            }
+        }
+
+        private static object AsRef(object value, HashSet<string> objects) =>
+            value is string s && objects.Contains(s) ? new Dictionary<string, object> { { "ref", s } } : value;
+
+        /// <summary>
         /// TC 하나씩 변환한 응답({"case": {...}} 또는 {"unconvertible": "사유"})을 일반 실행 계획 모양으로 감싼다.
         /// 모양이 둘 다 아니면 null 과 함께 issues 에 문제를 담는다.
         /// </summary>
@@ -265,10 +295,10 @@ namespace Testing.Shared.Generator
         /// allowUnconvertible 이 false 면 case 만 허용한다(재시도에서 오류를 고치는 대신 변환 불가로 도망가는 것을 막는다).
         /// </summary>
         public static string Stage2Case(ApiCatalog catalog, IList<string> classes, bool autoEvidence, int designIndex, bool reasoning = false,
-            bool allowUnconvertible = true)
+            bool allowUnconvertible = true, bool allowDeltaTime = true, ICollection<string> privateWhitelist = null)
         {
             var idx = new List<object> { (double)designIndex };
-            var caseSchema = Case(catalog, classes, autoEvidence, idx);
+            var caseSchema = Case(catalog, classes, autoEvidence, idx, allowDeltaTime, privateWhitelist);
             var branches = new List<object>
             {
                 reasoning ? Obj(O("reasoning", Str(700), "case", caseSchema), "reasoning", "case") : Obj(O("case", caseSchema), "case"),
@@ -279,9 +309,10 @@ namespace Testing.Shared.Generator
             return Json.ReSerialize(root);
         }
 
-        private static Dictionary<string, object> Case(ApiCatalog catalog, IList<string> classes, bool autoEvidence, List<object> designIndexes)
+        private static Dictionary<string, object> Case(ApiCatalog catalog, IList<string> classes, bool autoEvidence, List<object> designIndexes,
+            bool allowDeltaTime = true, ICollection<string> privateWhitelist = null)
         {
-            var steps = Steps(catalog, classes, autoEvidence);
+            var steps = Steps(catalog, classes, autoEvidence, allowDeltaTime, privateWhitelist);
             return Obj(O(
                     "name", O("type", "string", "pattern", "^[A-Za-z][A-Za-z0-9_]{2,80}$", "maxLength", 81.0),
                     "pattern", En(ExecPlanValidator.Patterns),
@@ -306,8 +337,12 @@ namespace Testing.Shared.Generator
         /// 단계 스키마. 변수 이름을 클래스에 묶어(ingredientItem 은 IngredientItem), 메서드, 필드, 멤버가 그 변수의 클래스 것만 나오게 한다.
         /// 작은 모델은 다른 객체의 필드를 주입하거나 다른 객체의 메서드를 부르는 실수가 가장 많았다.
         /// </summary>
-        private static Dictionary<string, object> Steps(ApiCatalog catalog, IList<string> classes, bool autoEvidence)
+        private static Dictionary<string, object> Steps(ApiCatalog catalog, IList<string> classes, bool autoEvidence, bool allowDeltaTime = true,
+            ICollection<string> privateWhitelist = null)
         {
+            // 비공개 메서드(리플렉션 호출)는 진입점 분석에 적힌 것만. 목록이 비어 있으면 제한하지 않는다.
+            var whitelist = privateWhitelist != null && privateWhitelist.Count > 0 ? new HashSet<string>(privateWhitelist.Select(w => w.Split('.').Last())) : null;
+            bool PrivOk(CatalogMember m) => whitelist == null || m.Names.Any(whitelist.Contains);
             var known = classes.Where(catalog.Has).Distinct().ToList();
             var objectClasses = known.Where(c => catalog.Get(c).IsCreatable).ToList();
             var components = objectClasses.Where(c => catalog.Get(c).Kind == "component").ToList();
@@ -350,7 +385,7 @@ namespace Testing.Shared.Generator
 
                 var methods = chain.SelectMany(c => c.Members).Where(m => m.MemberKind == "method" && !m.IsStatic).ToList();
                 var pub = methods.Where(m => m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
-                var priv = methods.Where(m => !m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
+                var priv = methods.Where(m => !m.IsPublic && PrivOk(m)).SelectMany(m => m.Names).Distinct().ToList();
                 if (pub.Count > 0)
                     variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pub), "args", args, "as", ResultVar), "op", "target", "method"));
                 if (priv.Count > 0)
@@ -362,7 +397,7 @@ namespace Testing.Shared.Generator
             {
                 var statics = catalog.Chain(name).SelectMany(c => c.Members).Where(m => m.MemberKind == "method" && m.IsStatic).ToList();
                 var pub = statics.Where(m => m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
-                var priv = statics.Where(m => !m.IsPublic).SelectMany(m => m.Names).Distinct().ToList();
+                var priv = statics.Where(m => !m.IsPublic && PrivOk(m)).SelectMany(m => m.Names).Distinct().ToList();
                 var trueOnly = O("type", "boolean", "enum", new List<object> { true });
                 if (pub.Count > 0)
                     variants.Add(Obj(O("op", En(new[] { "call" }), "static", trueOnly, "type", En(new[] { name }), "method", En(pub), "args", args, "as", ResultVar),
@@ -372,7 +407,8 @@ namespace Testing.Shared.Generator
                         "op", "static", "type", "method"));
             }
 
-            variants.Add(Obj(O("op", En(new[] { "measureDt" }), "as", DtVar), "op", "as"));
+            // 측정한 deltaTime 은 Update 처럼 Time.deltaTime 을 직접 읽는 경로(B2)에만 쓴다. dt 를 인자로 받는 메서드는 숫자로 넘긴다.
+            if (allowDeltaTime) variants.Add(Obj(O("op", En(new[] { "measureDt" }), "as", DtVar), "op", "as"));
             variants.Add(Obj(O("op", En(new[] { "expectLog" }), "pattern", Str(120), "level", En(new[] { "Error", "Warning", "Log" })), "op", "pattern"));
 
             // 읽을 대상: 객체 변수의 공개 프로퍼티·필드, 또는 호출 결과 변수 자체
@@ -402,7 +438,7 @@ namespace Testing.Shared.Generator
                 variants.Add(Obj(P("op", En(new[] { op }), "actual", actual, "is", En(withValue), "expected", value), R("op", "actual", "is", "expected")));
                 variants.Add(Obj(P("op", En(new[] { op }), "actual", actual, "is", En(new[] { "approx" }), "expected", value, "tolerance", O("type", "number")),
                     R("op", "actual", "is", "expected", "tolerance")));
-                if (op == "expect")
+                if (op == "expect" && allowDeltaTime)
                     variants.Add(Obj(P("op", En(new[] { op }), "actual", actual, "is", En(new[] { "equal", "approx" }),
                             "expectedMinus", Obj(O("value", value, "dt", DtVar), "value", "dt"), "tolerance", O("type", "number")),
                         R("op", "actual", "is", "expectedMinus")));

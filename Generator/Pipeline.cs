@@ -164,6 +164,7 @@ namespace Testing.Shared.Generator
                 var vr = ParseAndValidate(response.Text, out var raw, parsed =>
                 {
                     ResponseNormalizer.SetRequirementId(parsed, req.Id);
+                    ResponseNormalizer.FixVariableStrings(parsed);
                     if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(parsed, quotes);
                     json = Json.ReSerialize(parsed);
                     return ExecPlanValidator.Validate(parsed, req.Id, design.TestCases.Count, catalog, corpus2, out plan);
@@ -197,7 +198,10 @@ namespace Testing.Shared.Generator
                 for (var attempt = 0; attempt <= options.MaxRetries && !ok; attempt++)
                 {
                     // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
-                    var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0) : null;
+                    // 진입점 분석이 B2(Update 안에서 Time.deltaTime 을 읽음)가 아니면 measureDt 와 expectedMinus 를 스키마에서 뺀다.
+                    var allowDt = !(options.SeamHints && !string.IsNullOrEmpty(req.SeamClass) && req.SeamClass != "B2");
+                    var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0, allowDt,
+                        options.SeamHints ? req.SeamMethods : null) : null;
                     var examples = options.Examples?.Find(classes, req.Id, i);
                     var prompt = PromptBuilder.BuildStage2Case(req, result.Design1.Json, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints);
                     var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, result.Plan2, schema);
@@ -209,6 +213,7 @@ namespace Testing.Shared.Generator
                         var pre = new ValidationResult();
                         wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
                         if (wrapped == null) return pre;
+                        ResponseNormalizer.FixVariableStrings(wrapped);
                         if (!firstTry && wrapped.ContainsKey("unconvertible"))
                         {
                             pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");

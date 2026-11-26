@@ -129,5 +129,14 @@ namespace Testing.Shared.Generator.Tests
 
             Assert.That(bank.Find(new[] { "IngredientItem" }, "FR-A-001", 1).Count, Is.EqualTo(1));   // 같은 요구사항의 다른 TC 는 쓴다
         }
+        [Test]
+        public void 앞에서_만든_객체_변수_이름을_문자열로_쓰면_ref_로_바꾼다()
+        {
+            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"def\"},{\"op\":\"call\",\"args\":[\"def\",\"text\"]},{\"op\":\"call\",\"args\":[\"later\"]},{\"op\":\"create\",\"as\":\"later\"}]}]}");
+            ResponseNormalizer.FixVariableStrings(plan);
+            var text = Json.ReSerialize(plan);
+            Assert.That(text, Does.Contain("[{\"ref\":\"def\"},\"text\"]"));
+            Assert.That(text, Does.Contain("[\"later\"]"));     // 만들기 전의 이름은 바꾸지 않는다
+        }
     }
 }
