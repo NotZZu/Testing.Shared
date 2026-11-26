@@ -379,13 +379,33 @@ namespace Testing.Shared.Generator
 
                     foreach (var init in catalog.InitMethodsOf(type))
                     {
-                        var called = steps.Skip(i + 1).OfType<Dictionary<string, object>>().Any(x =>
-                            (x.TryGetValue("target", out var tg) ? tg as string : null) == name && (x.TryGetValue("method", out var mm) ? mm as string : null) == init);
-                        if (called) continue;
-
                         var member = catalog.FindMember(type, init);
                         var pars = RequiredParamTypes(member?.Signature);
                         if (pars == null || pars.Any(p => !creatable.Contains(p))) continue;
+
+                        var existingCall = steps.Skip(i + 1).OfType<Dictionary<string, object>>().FirstOrDefault(x =>
+                            (x.TryGetValue("target", out var tg) ? tg as string : null) == name && (x.TryGetValue("method", out var mm) ? mm as string : null) == init);
+                        if (existingCall != null)
+                        {
+                            // 모델이 부르긴 했지만 필수 인자가 그 형식의 객체 변수가 아니면 인자만 바로잡는다.
+                            var callArgs = existingCall.TryGetValue("args", out var ca) ? ca as List<object> : null;
+                            var okArgs = callArgs != null && callArgs.Count >= pars.Count && pars.Select((p, k) =>
+                                callArgs[k] is Dictionary<string, object> rd && !rd.ContainsKey("member") && rd.TryGetValue("ref", out var rn) && rn is string rns
+                                && steps.OfType<Dictionary<string, object>>().Any(x => (x.TryGetValue("as", out var xa) ? xa as string : null) == rns
+                                    && (x.TryGetValue("type", out var xt) ? xt as string : null) == p)).All(b => b);
+                            if (okArgs) continue;
+                            var fixedArgs = new List<object>();
+                            foreach (var p in pars)
+                            {
+                                var ex = steps.OfType<Dictionary<string, object>>().FirstOrDefault(x =>
+                                    (x.TryGetValue("op", out var o2) ? o2 as string : null) == "create" && (x.TryGetValue("type", out var t2) ? t2 as string : null) == p);
+                                var an2 = ex != null ? ex["as"] as string : Schemas.VarBase(p);
+                                if (ex == null) { steps.Insert(i, new Dictionary<string, object> { { "op", "create" }, { "as", an2 }, { "type", p } }); i++; }
+                                fixedArgs.Add(new Dictionary<string, object> { { "ref", an2 } });
+                            }
+                            existingCall["args"] = fixedArgs;
+                            continue;
+                        }
 
                         var args = new List<object>();
                         var insertAt = i + 1;

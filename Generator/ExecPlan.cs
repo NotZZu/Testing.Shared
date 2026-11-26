@@ -585,9 +585,23 @@ namespace Testing.Shared.Generator
                 case ValueKind.String: return t == "string" ? null : "문자열을 넣을 수 없다";
                 case ValueKind.Vec3: return t == "Vector3" ? null : "vec3 을 넣을 수 없다";
                 case ValueKind.Ref:
+                    if (value.RefMember != null)
+                    {
+                        // 멤버의 형식은 카탈로그 시그니처의 첫 낱말(예: "float {get; private set}")로 본다.
+                        if (!vars.TryGetValue(value.RefName, out var mv) || mv.ClassName == null) return null;
+                        var member = catalog.FindMember(mv.ClassName, value.RefMember);
+                        var mt = member?.Signature?.Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries)
+                            .FirstOrDefault(w => !Modifiers.Contains(w));
+                        if (string.IsNullOrEmpty(mt)) return null;
+                        var memberNumeric = NumericTypes.Contains(mt);
+                        if (numeric != memberNumeric && (numeric || memberNumeric || t == "bool" || mt == "bool"))
+                            return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
+                        if ((t == "bool") != (mt == "bool")) return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
+                        if (catalog.Has(t) && catalog.Has(mt) && !catalog.IsKindOf(mt, t)) return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
+                        return null;
+                    }
                     if (numeric || t == "bool" || t == "string" || t == "Vector3")
                     {
-                        if (value.RefMember != null) return null;                  // 멤버 값의 형식은 여기서 모른다
                         if (vars.TryGetValue(value.RefName, out var rv) && rv.Kind == "object") return "객체 변수를 넣을 수 없다";
                         return null;
                     }
