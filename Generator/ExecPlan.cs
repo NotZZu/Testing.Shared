@@ -534,7 +534,44 @@ namespace Testing.Shared.Generator
             if (v != null && step.Field != null) v.SetFields.Add(step.Field);
 
             step.Value = ParseValue(obj["value"], path + ".value", vars, catalog, result);
+
+            // 값의 종류가 필드 형식과 맞는지 본다(숫자를 GameObject 필드에 넣는 식의 계획은 실행하면 반드시 실패한다).
+            var injectField = v != null && step.Field != null ? catalog.FindInjectField(v.ClassName, step.Field) : null;
+            if (injectField != null && step.Value != null)
+            {
+                var problem = TypeMismatch(injectField.Type, step.Value, vars, catalog);
+                if (problem != null) result.Add(path + ".value", step.Field + " 는 " + injectField.Type + " 형식이다. " + problem);
+            }
             return step;
+        }
+
+        private static readonly HashSet<string> NumericTypes = new HashSet<string> { "float", "int", "double", "long", "short", "byte", "uint" };
+
+        /// <summary>주입 값과 필드 형식이 분명히 맞지 않으면 그 설명을, 맞거나 판단할 수 없으면 null 을 돌려준다.</summary>
+        private static string TypeMismatch(string fieldType, PlanValue value, Dictionary<string, Var> vars, ApiCatalog catalog)
+        {
+            if (string.IsNullOrEmpty(fieldType)) return null;
+            var t = fieldType.Trim();
+            var numeric = NumericTypes.Contains(t);
+            switch (value.Kind)
+            {
+                case ValueKind.Number: return numeric ? null : "숫자를 넣을 수 없다";
+                case ValueKind.Bool: return t == "bool" ? null : "참거짓 값을 넣을 수 없다";
+                case ValueKind.String: return t == "string" ? null : "문자열을 넣을 수 없다";
+                case ValueKind.Vec3: return t == "Vector3" ? null : "vec3 을 넣을 수 없다";
+                case ValueKind.Ref:
+                    if (numeric || t == "bool" || t == "string" || t == "Vector3")
+                    {
+                        if (value.RefMember != null) return null;                  // 멤버 값의 형식은 여기서 모른다
+                        if (vars.TryGetValue(value.RefName, out var rv) && rv.Kind == "object") return "객체 변수를 넣을 수 없다";
+                        return null;
+                    }
+                    if (value.RefMember == null && vars.TryGetValue(value.RefName, out var ov) && ov.Kind == "object" && ov.ClassName != null
+                        && catalog.Has(t) && !catalog.IsKindOf(ov.ClassName, t))
+                        return ov.ClassName + " 객체는 " + t + " 가 아니다";
+                    return null;
+                default: return null;
+            }
         }
 
         private static PlanStep ValidateCall(Dictionary<string, object> obj, string path, ApiCatalog catalog,

@@ -148,5 +148,23 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(text, Is.EqualTo("{\"cases\":[{\"steps\":[{\"op\":\"call\",\"as\":\"result\"},{\"op\":\"expect\",\"actual\":{\"target\":\"result\"}},"
                 + "{\"op\":\"call\",\"as\":\"result2\"},{\"op\":\"expect\",\"actual\":{\"target\":\"result2\"}}]}]}"));
         }
+        [Test]
+        public void 적은_패턴에_필요한_단계가_없으면_실제_단계에_맞는_패턴으로_바꾼다()
+        {
+            var plan = Json.Parse("{\"cases\":[{\"pattern\":\"P1\",\"steps\":[{\"op\":\"invokePrivate\"},{\"op\":\"expect\"}]},{\"pattern\":\"P2\",\"steps\":[{\"op\":\"setField\"}]}]}");
+            ResponseNormalizer.FixPatterns(plan);
+            Assert.That(Json.ReSerialize(plan), Does.Contain("\"pattern\":\"P3\"").And.Contain("\"pattern\":\"P2\""));
+        }
+
+        [Test]
+        public void 스키마는_변수_이름을_클래스에_묶고_비공개_호출을_진입점으로_한정한다()
+        {
+            var classes = new List<string> { "IngredientItem", "Carryable", "IngredientDefinition" };
+            var s = Schemas.Stage2Case(Fx.Catalog, classes, true, 0, false, true, false, new[] { "IngredientItem.Update" });
+            Assert.That(s, Does.Contain("^(ingredientItem)[2-3]?$"));
+            Assert.That(s, Does.Not.Contain("\"measureDt\""));      // dt 를 쓰지 않는 분류
+            var all = Schemas.Stage2Case(Fx.Catalog, classes, true, 0);
+            Assert.That(all, Does.Contain("\"measureDt\""));
+        }
     }
 }
