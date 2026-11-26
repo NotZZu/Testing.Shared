@@ -111,6 +111,23 @@ namespace Testing.Shared.Generator
 
         public IEnumerable<CatalogClass> Classes => _classes.Values;
 
+        /// <summary>
+        /// 만든 뒤 반드시 불러야 하는 초기화 메서드. 카탈로그 create 설명에 '메서드(...)' 로 적힌 이 클래스의 인스턴스 메서드다
+        /// (예: IngredientItem 의 "IngredientItem 을 만들고 Initialize(정의)를 호출한다").
+        /// </summary>
+        public IReadOnlyList<string> InitMethodsOf(string className)
+        {
+            var c = Get(className);
+            var list = new List<string>();
+            if (c == null || string.IsNullOrEmpty(c.Create)) return list;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(c.Create, @"([A-Z][A-Za-z0-9]*)\s*\("))
+            {
+                var member = c.Members.FirstOrDefault(x => x.MemberKind == "method" && !x.IsStatic && x.Names.Contains(m.Groups[1].Value));
+                if (member != null && !list.Contains(member.Name)) list.Add(member.Name);
+            }
+            return list;
+        }
+
         /// <summary>카탈로그가 아는 열거형 이름 전부.</summary>
         public IEnumerable<string> EnumTypeNames => _enumNamespaces.Keys.Union(_enumValues.Keys);
 

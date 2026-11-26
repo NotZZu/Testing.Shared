@@ -227,6 +227,18 @@ namespace Testing.Shared.Generator
                 var step = ValidateStep(steps[i], sp, catalog, vars, corpus, hasMeasure, result, c);
                 if (step == null) continue;
 
+                if (step.Op == "expect" && expectCount == 0)
+                {
+                    // 카탈로그 create 설명이 요구하는 초기화(예: IngredientItem.Initialize)를 확인 전에 불렀는지 본다.
+                    foreach (var kv in vars)
+                    {
+                        if (kv.Value.Kind != "object" || kv.Value.ClassName == null) continue;
+                        foreach (var init in catalog.InitMethodsOf(kv.Value.ClassName))
+                            if (!kv.Value.CalledMethods.Contains(init))
+                                result.Add(sp, kv.Key + " 는 만든 뒤 " + init + " 를 불러야 쓸 수 있다(카탈로그 생성 방법). 확인 전에 call 로 부른다");
+                    }
+                }
+
                 if (step.Op == "assume" && expectCount > 0)
                     result.Add(sp, "assume 는 준비 단계 확인용이라 첫 expect 보다 앞에 둔다. 검증하려는 결과는 expect 로 쓴다");
 
