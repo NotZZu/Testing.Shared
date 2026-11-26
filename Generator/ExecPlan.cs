@@ -83,6 +83,7 @@ namespace Testing.Shared.Generator
 
         /// <summary>한 case 의 assume 상한. 검증을 assume 로 바꿔 시험이 실패하지 않게 만드는 일을 막는다.</summary>
         public const int MaxAssumes = 4;
+        public const int MaxExpects = 5;
 
         public static readonly string[] Patterns = { "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8" };
 
@@ -237,6 +238,18 @@ namespace Testing.Shared.Generator
             }
 
             if (expectCount == 0) result.Add(path + ".steps", "검증(expect)이 하나도 없다");
+            if (expectCount > MaxExpects)
+                result.Add(path + ".steps", "expect 는 한 case 에 " + MaxExpects + "개까지만 쓴다. TC 하나는 검증 포인트 하나만 다룬다");
+            var seenSteps = new HashSet<string>();
+            for (var k = 0; k < steps.Count; k++)
+            {
+                var key = Json.ReSerialize(steps[k]);
+                if ((steps[k] as Dictionary<string, object>)?.TryGetValue("op", out var kop) == true && (kop as string == "expect" || kop as string == "call" || kop as string == "invokePrivate")
+                    && !seenSteps.Add(key) && !key.Contains("\"as\""))
+                {
+                    if (kop as string == "expect") { result.Add(path + ".steps[" + k + "]", "앞과 똑같은 expect 를 되풀이한다"); break; }
+                }
+            }
             if (counts.TryGetValue("assume", out var assumeCount) && assumeCount > MaxAssumes)
                 result.Add(path + ".steps", "assume 는 한 case 에 " + MaxAssumes + "개까지만 쓴다. 준비 확인이 검증을 대신하면 안 된다");
 

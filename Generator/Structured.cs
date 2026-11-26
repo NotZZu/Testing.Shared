@@ -421,7 +421,7 @@ namespace Testing.Shared.Generator
                     "name", O("type", "string", "pattern", "^[A-Za-z][A-Za-z0-9_]{2,80}$", "maxLength", 81.0),
                     "pattern", En(ExecPlanValidator.Patterns),
                     "designIndex", O("enum", designIndexes),
-                    "steps", O("type", "array", "items", steps, "minItems", 2.0, "maxItems", 30.0)),
+                    "steps", O("type", "array", "items", steps, "minItems", 2.0, "maxItems", 16.0)),
                 "name", "pattern", "designIndex", "steps");
         }
 
