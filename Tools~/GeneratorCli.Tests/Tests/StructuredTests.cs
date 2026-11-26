@@ -176,5 +176,15 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(Arith.TryEval("2 +", out _), Is.False);
             Assert.That(Arith.TryEval("(1", out _), Is.False);
         }
+        [Test]
+        public void 만들지_않은_객체_변수는_처음_쓰는_단계_앞에_create_를_넣는다()
+        {
+            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"setField\",\"target\":\"ingredientItem\"},{\"op\":\"call\",\"target\":\"ingredientItem\",\"args\":[{\"ref\":\"ingredientDefinition\"}]},{\"op\":\"call\",\"target\":\"unknownThing\"}]}]}");
+            ResponseNormalizer.DeclareMissingObjects(plan, Fx.Catalog, new[] { "IngredientItem", "IngredientDefinition" });
+            var text = Json.ReSerialize(plan);
+            Assert.That(text, Does.StartWith("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},{\"op\":\"setField\""));
+            Assert.That(text, Does.Contain("{\"op\":\"create\",\"as\":\"ingredientDefinition\",\"type\":\"IngredientDefinition\"},{\"op\":\"call\""));
+            Assert.That(text, Does.Not.Contain("\"as\":\"unknownThing\""));
+        }
     }
 }

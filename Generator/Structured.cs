@@ -295,6 +295,66 @@ namespace Testing.Shared.Generator
             }
         }
 
+        /// <summary>
+        /// 만들지 않은 객체 변수를 쓰면, 변수 이름 규칙(ingredientItem → IngredientItem)으로 클래스를 알아내 처음 쓰는 단계 앞에 create 를 넣는다.
+        /// 이번 요구사항의 만들 수 있는 클래스에 해당할 때만 넣는다. 수명주기나 짝 컴포넌트 같은 준비 규칙은 그대로 검증기가 본다.
+        /// </summary>
+        public static void DeclareMissingObjects(object parsed, ApiCatalog catalog, IEnumerable<string> classes)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            var byVar = new Dictionary<string, string>();
+            foreach (var c in classes)
+            {
+                var cls = catalog.Get(c);
+                if (cls == null || !cls.IsCreatable) continue;
+                var b = Schemas.VarBase(cls.Name);
+                byVar[b] = cls.Name; byVar[b + "2"] = cls.Name; byVar[b + "3"] = cls.Name;
+            }
+
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var defined = new HashSet<string>();
+                var definedTypes = new List<string>();
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var step = steps[i] as Dictionary<string, object>;
+                    if (step == null) continue;
+                    var used = new List<string>();
+                    CollectNames(step, used, top: true);
+                    foreach (var name in used.Distinct())
+                    {
+                        if (defined.Contains(name) || !byVar.TryGetValue(name, out var type)) continue;
+                        // 이미 만든 객체가 RequireComponent 로 자동으로 붙이는 클래스라면 그 객체를 뜻했을 수 있어 넣지 않는다.
+                        if (definedTypes.Any(t => catalog.Get(t)?.Requires.Contains(type) == true)) continue;
+                        steps.Insert(i, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", type } });
+                        defined.Add(name);
+                        definedTypes.Add(type);
+                        i++;
+                    }
+                    if (step.TryGetValue("as", out var a) && a is string an)
+                    {
+                        defined.Add(an);
+                        if (step.TryGetValue("type", out var ty) && ty is string tys && (step.TryGetValue("op", out var op) && (op as string) == "create")) definedTypes.Add(tys);
+                    }
+                }
+            }
+        }
+
+        private static void CollectNames(object node, List<string> into, bool top)
+        {
+            if (node is Dictionary<string, object> d)
+            {
+                foreach (var kv in d)
+                {
+                    if ((kv.Key == "ref" || kv.Key == "on" || (kv.Key == "target")) && kv.Value is string s) into.Add(s);
+                    else if (kv.Key != "as") CollectNames(kv.Value, into, false);
+                }
+            }
+            else if (node is List<object> l) foreach (var x in l) CollectNames(x, into, false);
+        }
+
         private static object AsRef(object value, HashSet<string> objects) =>
             value is string s && objects.Contains(s) ? new Dictionary<string, object> { { "ref", s } } : value;
 

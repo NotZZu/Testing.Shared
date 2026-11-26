@@ -224,6 +224,7 @@ namespace Testing.Shared.Generator
                     var pre = new ValidationResult();
                     wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
                     if (wrapped == null) return pre;
+                    ResponseNormalizer.DeclareMissingObjects(wrapped, catalog, classes);
                     ResponseNormalizer.FixVariableStrings(wrapped);
                     ResponseNormalizer.RenameShadowedResults(wrapped);
                     ResponseNormalizer.FixPatterns(wrapped);
