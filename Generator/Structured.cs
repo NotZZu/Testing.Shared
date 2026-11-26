@@ -407,6 +407,53 @@ namespace Testing.Shared.Generator
             }
         }
 
+        /// <summary>
+        /// 열거형 매개변수 자리에 값 이름을 문자열로 쓴 인자("Raw")를 {"enum": "ProcessState", "name": "Raw"} 로 바꾼다.
+        /// 카탈로그의 그 열거형 값 목록에 있는 이름일 때만 바꾼다.
+        /// </summary>
+        public static void FixEnumStrings(object parsed, ApiCatalog catalog)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var types = new Dictionary<string, string>();
+                foreach (var step in steps.OfType<Dictionary<string, object>>())
+                {
+                    var op = step.TryGetValue("op", out var o) ? o as string : null;
+                    if (op == "create" && step.TryGetValue("as", out var a) && a is string an && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                    if ((op != "call" && op != "invokePrivate") || !(step.TryGetValue("args", out var av) && av is List<object> args)) continue;
+
+                    string cls = null;
+                    if (step.TryGetValue("static", out var sv) && sv is bool sb && sb) cls = step.TryGetValue("type", out var st2) ? st2 as string : null;
+                    else if (step.TryGetValue("target", out var tg) && tg is string tgs) types.TryGetValue(tgs, out cls);
+                    var method = step.TryGetValue("method", out var mv) ? mv as string : null;
+                    var m = cls != null && method != null ? catalog.FindMember(cls, method) : null;
+                    var pars = AllParamTypes(m?.Signature);
+                    if (pars == null) continue;
+                    for (var i = 0; i < args.Count && i < pars.Count; i++)
+                    {
+                        var values = catalog.EnumValues(pars[i]);
+                        if (args[i] is string sval && values != null && values.Contains(sval))
+                            args[i] = new Dictionary<string, object> { { "enum", pars[i] }, { "name", sval } };
+                    }
+                }
+            }
+        }
+
+        private static List<string> AllParamTypes(string signature)
+        {
+            if (string.IsNullOrEmpty(signature)) return null;
+            var open = signature.IndexOf('(');
+            var close = signature.LastIndexOf(')');
+            if (open < 0 || close < open) return null;
+            var inner = signature.Substring(open + 1, close - open - 1).Trim();
+            if (inner.Length == 0) return new List<string>();
+            return inner.Split(',').Select(p => p.Split('=')[0].Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                .Select(w => w.Length >= 2 ? (w[0] == "out" || w[0] == "ref" || w[0] == "in" ? w[1] : w[0]) : "").ToList();
+        }
+
         /// <summary>시그니처에서 기본값 없는 매개변수의 형식 목록. 읽지 못하면 null.</summary>
         private static List<string> RequiredParamTypes(string signature)
         {

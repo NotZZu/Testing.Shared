@@ -226,6 +226,7 @@ namespace Testing.Shared.Generator
                     if (wrapped == null) return pre;
                     ResponseNormalizer.DeclareMissingObjects(wrapped, catalog, classes);
                     ResponseNormalizer.EnsureInitCalls(wrapped, catalog, classes);
+                    ResponseNormalizer.FixEnumStrings(wrapped, catalog);
                     ResponseNormalizer.FixVariableStrings(wrapped);
                     ResponseNormalizer.RenameShadowedResults(wrapped);
                     ResponseNormalizer.FixPatterns(wrapped);
