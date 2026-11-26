@@ -574,6 +574,45 @@ namespace Testing.Shared.Generator
             }
         }
 
+        private static readonly HashSet<string> Modifiers = new HashSet<string> { "public", "private", "protected", "internal", "static", "virtual", "override", "abstract", "sealed", "new", "extern", "async" };
+
+        /// <summary>
+        /// 카탈로그 시그니처로 반환형과 인자를 확인한다. 생성된 코드가 컴파일되지 않는 계획(void 결과 받기, 인자 수, 분명히 다른 형식)을 거른다.
+        /// 시그니처를 읽지 못하면 아무것도 하지 않는다.
+        /// </summary>
+        private static void CheckSignature(CatalogMember m, PlanStep step, Dictionary<string, Var> vars, ApiCatalog catalog, string path, ValidationResult result)
+        {
+            if (m == null || m.MemberKind != "method" || string.IsNullOrEmpty(m.Signature)) return;
+            var sig = m.Signature;
+            var open = sig.IndexOf('(');
+            var close = sig.LastIndexOf(')');
+            if (open < 0 || close < open) return;
+
+            var head = sig.Substring(0, open).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(w => !Modifiers.Contains(w)).ToList();
+            if (head.Count < 2) return;
+            var returnType = head[head.Count - 2];
+            if (returnType == "void" && step.As != null)
+                result.Add(path + ".as", step.Method + " 는 void 메서드라 결과를 받을 수 없다. as 를 뺀다");
+
+            var inner = sig.Substring(open + 1, close - open - 1).Trim();
+            var pars = inner.Length == 0 ? new List<string>() : inner.Split(',').Select(x => x.Trim()).ToList();
+            if (pars.Any(x => x.Contains("<") || x.StartsWith("params ", StringComparison.Ordinal))) return;     // 제네릭, 가변 인자는 판단하지 않는다
+
+            var required = pars.Count(x => !x.Contains("="));
+            if (step.Args.Count > pars.Count)
+                result.Add(path + ".args", step.Method + " 의 매개변수는 " + pars.Count + "개다(" + inner + ")");
+            else if (step.Args.Count < required)
+                result.Add(path + ".args", step.Method + " 에는 인자가 " + required + "개 이상 필요하다(" + inner + ")");
+
+            for (var i = 0; i < step.Args.Count && i < pars.Count; i++)
+            {
+                var words = pars[i].Split('=')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                if (words.Count < 2 || words[0] == "out" || words[0] == "ref" || words[0] == "in") continue;
+                var problem = step.Args[i] != null ? TypeMismatch(words[0], step.Args[i], vars, catalog) : null;
+                if (problem != null) result.Add(path + ".args[" + i + "]", "매개변수 " + words[1] + " 는 " + words[0] + " 형식이다. " + problem);
+            }
+        }
+
         private static PlanStep ValidateCall(Dictionary<string, object> obj, string path, ApiCatalog catalog,
             Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
         {
@@ -616,6 +655,7 @@ namespace Testing.Shared.Generator
 
             ParseArgs(obj, path, vars, catalog, step, result, c);
             DefineResult(obj, step, vars, path, result, c);
+            if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
             return step;
         }
 
@@ -663,6 +703,7 @@ namespace Testing.Shared.Generator
 
             ParseArgs(obj, path, vars, catalog, step, result, c);
             DefineResult(obj, step, vars, path, result, c);
+            if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
             return step;
         }
 

@@ -260,6 +260,41 @@ namespace Testing.Shared.Generator
             }
         }
 
+        /// <summary>
+        /// void 메서드 호출에 붙은 as(결과 변수)를 뗀다. 그 변수를 뒤에서 쓰지 않을 때만 뗀다(쓰면 검증기가 알린다).
+        /// 그대로 두면 'var result = void 호출' 이 되어 컴파일되지 않는다.
+        /// </summary>
+        public static void DropVoidResults(object parsed, ApiCatalog catalog)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var types = new Dictionary<string, string>();
+                var list = steps.OfType<Dictionary<string, object>>().ToList();
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var step = list[i];
+                    var op = step.TryGetValue("op", out var o) ? o as string : null;
+                    if (op == "create" && step.TryGetValue("as", out var a) && a is string an && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                    if ((op != "call" && op != "invokePrivate") || !(step.TryGetValue("as", out var rv) && rv is string resultName)) continue;
+
+                    string cls = null;
+                    if (step.TryGetValue("static", out var sv) && sv is bool sb && sb) cls = step.TryGetValue("type", out var st2) ? st2 as string : null;
+                    else if (step.TryGetValue("target", out var tg) && tg is string tgs) types.TryGetValue(tgs, out cls);
+                    var method = step.TryGetValue("method", out var mv) ? mv as string : null;
+                    var m = cls != null && method != null ? catalog.FindMember(cls, method) : null;
+                    if (m == null || m.Signature == null) continue;
+                    var head = m.Signature.Split('(')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (head.Length < 2 || head[head.Length - 2] != "void") continue;
+
+                    var usedLater = list.Skip(i + 1).Any(x => Json.ReSerialize(x).Contains("\"" + resultName + "\""));
+                    if (!usedLater) step.Remove("as");
+                }
+            }
+        }
+
         private static object AsRef(object value, HashSet<string> objects) =>
             value is string s && objects.Contains(s) ? new Dictionary<string, object> { { "ref", s } } : value;
 
