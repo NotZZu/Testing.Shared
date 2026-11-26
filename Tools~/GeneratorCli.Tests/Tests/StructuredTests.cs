@@ -186,5 +186,13 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(text, Does.Contain("{\"op\":\"create\",\"as\":\"ingredientDefinition\",\"type\":\"IngredientDefinition\"},{\"op\":\"call\""));
             Assert.That(text, Does.Not.Contain("\"as\":\"unknownThing\""));
         }
+        [Test]
+        public void 카탈로그_생성_방법의_초기화가_빠지면_정의를_만들어_Initialize_를_넣는다()
+        {
+            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},{\"op\":\"expect\"}]}]}");
+            ResponseNormalizer.EnsureInitCalls(plan, Fx.Catalog, new[] { "IngredientItem", "IngredientDefinition" });
+            Assert.That(Json.ReSerialize(plan), Is.EqualTo("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientDefinition\",\"type\":\"IngredientDefinition\"},"
+                + "{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},{\"op\":\"call\",\"target\":\"ingredientItem\",\"method\":\"Initialize\",\"args\":[{\"ref\":\"ingredientDefinition\"}]},{\"op\":\"expect\"}]}]}"));
+        }
     }
 }

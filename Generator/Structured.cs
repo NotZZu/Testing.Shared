@@ -349,10 +349,82 @@ namespace Testing.Shared.Generator
                 foreach (var kv in d)
                 {
                     if ((kv.Key == "ref" || kv.Key == "on" || (kv.Key == "target")) && kv.Value is string s) into.Add(s);
+                    else if (kv.Key == "args" && kv.Value is List<object> al) { foreach (var x in al) if (x is string xs) into.Add(xs); else CollectNames(x, into, false); }
                     else if (kv.Key != "as") CollectNames(kv.Value, into, false);
                 }
             }
             else if (node is List<object> l) foreach (var x in l) CollectNames(x, into, false);
+        }
+
+        /// <summary>
+        /// 카탈로그 생성 방법이 요구하는 초기화 호출(예: IngredientItem 은 Initialize(정의))이 빠졌으면 create 바로 뒤에 넣는다.
+        /// 필수 인자가 모두 이번 요구사항의 만들 수 있는 클래스일 때만 넣는다(그 객체가 없으면 함께 만든다). 숫자 같은 인자가 필요하면 넣지 않고 검증기에 맡긴다.
+        /// </summary>
+        public static void EnsureInitCalls(object parsed, ApiCatalog catalog, IEnumerable<string> classes)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            var creatable = new HashSet<string>(classes.Where(c => catalog.Get(c)?.IsCreatable == true));
+
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var step = steps[i] as Dictionary<string, object>;
+                    if (step == null || (step.TryGetValue("op", out var op) ? op as string : null) != "create") continue;
+                    var name = step.TryGetValue("as", out var a) ? a as string : null;
+                    var type = step.TryGetValue("type", out var t) ? t as string : null;
+                    if (name == null || type == null) continue;
+
+                    foreach (var init in catalog.InitMethodsOf(type))
+                    {
+                        var called = steps.Skip(i + 1).OfType<Dictionary<string, object>>().Any(x =>
+                            (x.TryGetValue("target", out var tg) ? tg as string : null) == name && (x.TryGetValue("method", out var mm) ? mm as string : null) == init);
+                        if (called) continue;
+
+                        var member = catalog.FindMember(type, init);
+                        var pars = RequiredParamTypes(member?.Signature);
+                        if (pars == null || pars.Any(p => !creatable.Contains(p))) continue;
+
+                        var args = new List<object>();
+                        var insertAt = i + 1;
+                        foreach (var p in pars)
+                        {
+                            var existing = steps.Take(i).OfType<Dictionary<string, object>>().FirstOrDefault(x =>
+                                (x.TryGetValue("op", out var o2) ? o2 as string : null) == "create" && (x.TryGetValue("type", out var t2) ? t2 as string : null) == p);
+                            var argName = existing != null ? existing["as"] as string : Schemas.VarBase(p);
+                            if (existing == null)
+                            {
+                                steps.Insert(i, new Dictionary<string, object> { { "op", "create" }, { "as", argName }, { "type", p } });
+                                i++; insertAt++;
+                            }
+                            args.Add(new Dictionary<string, object> { { "ref", argName } });
+                        }
+                        steps.Insert(insertAt, new Dictionary<string, object> { { "op", "call" }, { "target", name }, { "method", init }, { "args", args } });
+                    }
+                }
+            }
+        }
+
+        /// <summary>시그니처에서 기본값 없는 매개변수의 형식 목록. 읽지 못하면 null.</summary>
+        private static List<string> RequiredParamTypes(string signature)
+        {
+            if (string.IsNullOrEmpty(signature)) return null;
+            var open = signature.IndexOf('(');
+            var close = signature.LastIndexOf(')');
+            if (open < 0 || close < open) return null;
+            var inner = signature.Substring(open + 1, close - open - 1).Trim();
+            if (inner.Length == 0) return new List<string>();
+            var list = new List<string>();
+            foreach (var part in inner.Split(','))
+            {
+                if (part.Contains("=")) continue;
+                var words = part.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length < 2 || words[0] == "out" || words[0] == "ref" || words[0] == "params") return null;
+                list.Add(words[0]);
+            }
+            return list;
         }
 
         private static object AsRef(object value, HashSet<string> objects) =>
