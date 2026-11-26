@@ -165,6 +165,8 @@ namespace Testing.Shared.Generator
                 {
                     ResponseNormalizer.SetRequirementId(parsed, req.Id);
                     ResponseNormalizer.FixVariableStrings(parsed);
+                    ResponseNormalizer.RenameShadowedResults(parsed);
+                    ResponseNormalizer.FixPatterns(parsed);
                     if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(parsed, quotes);
                     json = Json.ReSerialize(parsed);
                     return ExecPlanValidator.Validate(parsed, req.Id, design.TestCases.Count, catalog, corpus2, out plan);
@@ -214,6 +216,8 @@ namespace Testing.Shared.Generator
                         wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
                         if (wrapped == null) return pre;
                         ResponseNormalizer.FixVariableStrings(wrapped);
+                        ResponseNormalizer.RenameShadowedResults(wrapped);
+                        ResponseNormalizer.FixPatterns(wrapped);
                         if (!firstTry && wrapped.ContainsKey("unconvertible"))
                         {
                             pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");

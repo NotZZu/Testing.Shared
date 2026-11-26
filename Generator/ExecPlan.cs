@@ -285,6 +285,8 @@ namespace Testing.Shared.Generator
                     if (step.As != null) st.MeasureAt[step.As] = index;
                     return;
                 case "setField":
+                    if (step.Value != null && step.Value.Kind == ValueKind.Ref && step.Value.RefName == step.Target)
+                        result.Add(path + ".value", "주입할 값이 같은 객체 " + step.Target + " 에서 나온다. 다른 객체나 상수를 넣는다");
                     if (step.Target != null && step.Field != null)
                     {
                         var member = step.Field.StartsWith("<", StringComparison.Ordinal) && step.Field.Contains(">")

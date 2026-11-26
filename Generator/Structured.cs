@@ -191,6 +191,75 @@ namespace Testing.Shared.Generator
             }
         }
 
+        /// <summary>
+        /// 호출 결과 변수(result, result2 …)를 같은 이름으로 다시 정의하면, 다시 정의한 쪽을 비어 있는 다음 번호로 바꾸고
+        /// 그 뒤의 참조를 새 이름으로 고친다. 뒤의 참조는 가장 최근 결과를 뜻하므로 의미는 그대로다.
+        /// </summary>
+        public static void RenameShadowedResults(object parsed)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var used = new HashSet<string>();
+                var current = new Dictionary<string, string>();       // 원래 이름 → 지금 가리키는 이름
+                foreach (var step in steps.OfType<Dictionary<string, object>>())
+                {
+                    RewriteRefs(step, current);
+                    if (step.TryGetValue("as", out var a) && a is string name)
+                    {
+                        if (used.Contains(name) && Regex.IsMatch(name, "^result[0-9]*$"))
+                        {
+                            var n = 2;
+                            while (used.Contains("result" + n)) n++;
+                            var fresh = "result" + n;
+                            step["as"] = fresh;
+                            current[name] = fresh;
+                            used.Add(fresh);
+                        }
+                        else used.Add(name);
+                    }
+                }
+            }
+        }
+
+        private static void RewriteRefs(object node, Dictionary<string, string> current)
+        {
+            if (current.Count == 0) return;
+            if (node is Dictionary<string, object> d)
+            {
+                foreach (var k in d.Keys.ToList())
+                {
+                    if ((k == "ref" || k == "target" || k == "dt") && d[k] is string s && current.TryGetValue(s, out var now)) d[k] = now;
+                    else if (k != "as") RewriteRefs(d[k], current);
+                }
+            }
+            else if (node is List<object> l) foreach (var x in l) RewriteRefs(x, current);
+        }
+
+        /// <summary>
+        /// pattern 은 보고용 표시다. 적은 패턴에 필요한 단계가 없으면 실제 단계에 맞는 패턴으로 바꾼다
+        /// (expectLog → P7, measureDt → P4, invokePrivate → P3, setField → P2, call → P1).
+        /// </summary>
+        public static void FixPatterns(object parsed)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            var needs = new Dictionary<string, string> { { "P1", "call" }, { "P2", "setField" }, { "P3", "invokePrivate" }, { "P4", "measureDt" }, { "P7", "expectLog" } };
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var ops = new HashSet<string>(steps.OfType<Dictionary<string, object>>().Select(x => x.TryGetValue("op", out var o) ? o as string : null).Where(x => x != null));
+                var pattern = c.TryGetValue("pattern", out var pv) ? pv as string : null;
+                if (pattern != null && needs.TryGetValue(pattern, out var need) && !ops.Contains(need))
+                {
+                    foreach (var pick in new[] { "P7", "P4", "P3", "P2", "P1" })
+                        if (ops.Contains(needs[pick])) { c["pattern"] = pick; break; }
+                }
+            }
+        }
+
         private static object AsRef(object value, HashSet<string> objects) =>
             value is string s && objects.Contains(s) ? new Dictionary<string, object> { { "ref", s } } : value;
 
@@ -348,10 +417,14 @@ namespace Testing.Shared.Generator
             var components = objectClasses.Where(c => catalog.Get(c).Kind == "component").ToList();
             var anyObject = objectClasses.Count > 0 ? VarOf(objectClasses) : O("type", "string", "maxLength", 1.0);
 
-            var allReadable = objectClasses.SelectMany(n => catalog.Chain(n)).SelectMany(c => c.Members)
-                .Where(m => m.IsPublic && m.MemberKind != "method").SelectMany(m => m.Names).Distinct().ToList();
-            var refValue = Obj(O("ref", objectClasses.Count > 0 ? AnyOf(VarOf(objectClasses), ResultVar) : ResultVar,
-                "member", allReadable.Count > 0 ? En(allReadable) : Str(60)), "ref");
+            // 값으로 쓰는 참조도 변수의 클래스에 묶는다: {"ref": 객체 변수} 그대로이거나, 그 클래스의 공개 멤버만 member 로 읽는다.
+            var refVariants = new List<object> { Obj(O("ref", objectClasses.Count > 0 ? AnyOf(VarOf(objectClasses), ResultVar) : ResultVar), "ref") };
+            foreach (var name in objectClasses)
+            {
+                var readable = catalog.Chain(name).SelectMany(c => c.Members).Where(m => m.IsPublic && m.MemberKind != "method").SelectMany(m => m.Names).Distinct().ToList();
+                if (readable.Count > 0) refVariants.Add(Obj(O("ref", VarOf(new[] { name }), "member", En(readable)), "ref", "member"));
+            }
+            var refValue = O("anyOf", refVariants);
             var value = Value(catalog, refValue);
             var args = O("type", "array", "items", value, "maxItems", 6.0);
             var variants = new List<object>();
@@ -367,7 +440,9 @@ namespace Testing.Shared.Generator
                     .Where(m => m.IsPublic && (m.MemberKind == "field" || (m.MemberKind == "property" && IsSettable(m.Signature))))
                     .SelectMany(m => m.Names).Distinct().ToList();
                 var props = O("op", En(new[] { "create" }), "as", v, "type", En(new[] { name }));
-                if (cls.Kind == "component" && components.Count > 0) props["on"] = VarOf(components);
+                // on 으로 붙일 수 있는 상대: 이 클래스를 RequireComponent 로 이미 자동 부착하는 클래스의 변수는 뺀다(두 번 붙이면 오류).
+                var hosts = components.Where(h => h != name && !catalog.Get(h).Requires.Contains(name)).ToList();
+                if (cls.Kind == "component" && hosts.Count > 0) props["on"] = VarOf(hosts);
                 if (settable.Count > 0)
                 {
                     var fp = new Dictionary<string, object>();

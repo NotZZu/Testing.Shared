@@ -52,18 +52,27 @@ namespace Testing.Shared.Generator
             sb.Append("        [TearDown]\n");
             sb.Append("        public void TearDown() => GenHelpers.Cleanup();\n");
 
+            // 요구사항마다 따로 만든 계획이라 시험 이름이 파일 안에서 겹칠 수 있다. 겹치면 요구사항 ID 를 붙인다(겹치면 컴파일 오류).
+            var usedNames = new HashSet<string>();
             foreach (var unit in units)
             {
                 var plan = unit.Plan;
                 for (var i = 0; i < plan.Cases.Count; i++)
                 {
                     var pc = plan.Cases[i];
+                    var methodName = pc.Name;
+                    if (!usedNames.Add(methodName))
+                    {
+                        var baseName = pc.Name + "_" + System.Text.RegularExpressions.Regex.Replace(plan.RequirementId, "[^A-Za-z0-9]", "");
+                        methodName = baseName;
+                        for (var n = 2; !usedNames.Add(methodName); n++) methodName = baseName + "_" + n;
+                    }
                     sb.Append('\n');
                     var title = TitleOf(unit.Design, pc);
                     if (title != null) sb.Append("        // ").Append(OneLine(title)).Append('\n');
                     sb.Append("        [Test, Requirement(").Append(Literal(plan.RequirementId)).Append("), Tc(")
                       .Append(Literal(TcId(plan.RequirementId, i))).Append(")]\n");
-                    sb.Append("        public void ").Append(pc.Name).Append("()\n");
+                    sb.Append("        public void ").Append(methodName).Append("()\n");
                     sb.Append("        {\n");
                     foreach (var step in pc.Steps) RenderStep(sb, step, catalog);
                     sb.Append("        }\n");

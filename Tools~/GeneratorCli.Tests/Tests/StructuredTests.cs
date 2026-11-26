@@ -138,5 +138,15 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(text, Does.Contain("[{\"ref\":\"def\"},\"text\"]"));
             Assert.That(text, Does.Contain("[\"later\"]"));     // 만들기 전의 이름은 바꾸지 않는다
         }
+        [Test]
+        public void 같은_이름으로_다시_받은_호출_결과는_다음_번호로_바꾸고_뒤의_참조도_고친다()
+        {
+            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"call\",\"as\":\"result\"},{\"op\":\"expect\",\"actual\":{\"target\":\"result\"}},"
+                + "{\"op\":\"call\",\"as\":\"result\"},{\"op\":\"expect\",\"actual\":{\"target\":\"result\"}}]}]}");
+            ResponseNormalizer.RenameShadowedResults(plan);
+            var text = Json.ReSerialize(plan);
+            Assert.That(text, Is.EqualTo("{\"cases\":[{\"steps\":[{\"op\":\"call\",\"as\":\"result\"},{\"op\":\"expect\",\"actual\":{\"target\":\"result\"}},"
+                + "{\"op\":\"call\",\"as\":\"result2\"},{\"op\":\"expect\",\"actual\":{\"target\":\"result2\"}}]}]}"));
+        }
     }
 }
