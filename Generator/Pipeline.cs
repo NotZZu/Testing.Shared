@@ -54,6 +54,8 @@ namespace Testing.Shared.Generator
         public ExecPlan Plan;
         public StageReport Design1 = new StageReport { Stage = "design" };
         public StageReport Plan2 = new StageReport { Stage = "plan" };
+        /// <summary>repair 에서 끝내 고치지 못해 이전 case 를 그대로 둔 TC 순서.</summary>
+        public List<int> Unrepaired = new List<int>();
     }
 
     public sealed class PipelineOptions
@@ -359,7 +361,13 @@ namespace Testing.Shared.Generator
                               + "expectedMinus 를 쓰지 말고, 카탈로그와 진입점 메모가 말하는 값을 expected 로 쓴다.\n"
                             : "");
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
-                if (w == null) return result;
+                if (w == null)
+                {
+                    // 못 고친 TC 는 이전 case 를 그대로 둔다. 고친 TC 는 잃지 않고 다음 repair 에서 이 TC 만 다시 한다.
+                    if (prev == null) return result;
+                    result.Unrepaired.Add(i);
+                    w = new Dictionary<string, object> { { "requirementId", req.Id }, { "cases", new List<object> { prev } } };
+                }
                 wrappedList.Add(w);
             }
             MergeCases(req, catalog, corpus2.ToString(), design, wrappedList, result);

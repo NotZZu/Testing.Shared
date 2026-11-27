@@ -270,6 +270,7 @@ namespace Testing.Shared.Generator.Cli
                 Examples = opt.SelfExamples ? new ExampleBank() : null };
 
             var ok = 0;
+            var remaining = new Dictionary<string, object>();
             using (var client = new HttpLlmClient(p, cfg, "", env.HandlerFactory(), ledger, Path.Combine(outDir, "raw"), env.Sleep))
             {
                 foreach (var item in inputs.Items(failures.Keys.ToList()))
@@ -280,10 +281,20 @@ namespace Testing.Shared.Generator.Cli
                     var plan = File.ReadAllText(Path.Combine(plansDir, id + ".plan.json"), Encoding.UTF8);
                     var r = GenerationPipeline.Repair(client, item.Requirement, inputs.Catalog, item.TargetClasses ?? inputs.TargetClassesOf(id), design, plan, fmap, pipeline);
                     File.WriteAllText(Path.Combine(outDir, id + ".design.json"), design, new UTF8Encoding(false));
-                    if (r.Plan2.Ok) { File.WriteAllText(Path.Combine(outDir, id + ".plan.json"), r.Plan2.Json, new UTF8Encoding(false)); ok++; }
-                    env.Out.WriteLine((r.Plan2.Ok ? "[고침] " : "[실패] ") + id + (r.Plan2.Ok ? "" : ": " + string.Join(" / ", r.Plan2.Feedbacks).Replace("\n", " ")));
+                    var full = r.Plan2.Ok && r.Unrepaired.Count == 0;
+                    if (r.Plan2.Ok) File.WriteAllText(Path.Combine(outDir, id + ".plan.json"), r.Plan2.Json, new UTF8Encoding(false));
+                    if (full) ok++;
+                    if (r.Plan2.Ok && r.Unrepaired.Count > 0)
+                    {
+                        var left = new Dictionary<string, object>();
+                        foreach (var i in r.Unrepaired) left[i.ToString()] = fmap[i];
+                        remaining[id] = left;
+                    }
+                    var tag = full ? "[고침] " : r.Plan2.Ok ? "[일부] " : "[실패] ";
+                    env.Out.WriteLine(tag + id + (full ? "" : (r.Plan2.Ok ? " 못 고친 TC " + string.Join(",", r.Unrepaired) : "") + ": " + string.Join(" / ", r.Plan2.Feedbacks).Replace("\n", " ")));
                 }
             }
+            if (remaining.Count > 0) File.WriteAllText(Path.Combine(outDir, "failures.left.json"), Json.ReSerialize(remaining), new UTF8Encoding(false));
             env.Out.WriteLine("고친 요구사항 " + ok + "/" + failures.Count + ", 호출 " + ledger.Records.Count + "회");
             return 0;
         }
