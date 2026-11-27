@@ -102,7 +102,7 @@ public static class Runner
                     catch (TargetInvocationException tie)
                     {
                         status = "Fail"; fail++;
-                        msg = tie.InnerException?.GetType().Name + ": " + tie.InnerException?.Message;
+                        msg = tie.InnerException?.GetType().Name + ": " + tie.InnerException?.Message + (Environment.GetEnvironmentVariable("TRACE") == "1" ? "\n" + tie.InnerException?.StackTrace : "");
                         failures.Add(TcId(m) + " " + m.Name + (c.Length > 0 ? "(" + string.Join(",", c) + ")" : "") + "\n      " + msg.Replace("\n", "\n      "));
                     }
                     var name = m.Name + (c.Length > 0 ? "(" + string.Join(",", c.Select(x => Convert.ToString(x, System.Globalization.CultureInfo.InvariantCulture))) + ")" : "");

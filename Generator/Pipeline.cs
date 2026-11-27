@@ -298,6 +298,21 @@ namespace Testing.Shared.Generator
                 var line = "- " + cls + "." + name + ": " + string.Join(" / ", parts);
                 if (!lines.Contains(line)) lines.Add(line);
             }
+            // 설명이 가리키는 다른 멤버(예: TryPlace 설명의 CanAccept, CanAccept 설명의 CanChop)의 설명도 한 단계 따라가 붙인다.
+            var mentioned = new List<string>();
+            foreach (var line in lines.ToList())
+                foreach (System.Text.RegularExpressions.Match w in System.Text.RegularExpressions.Regex.Matches(line.Substring(line.IndexOf(':') + 1), @"[A-Z][A-Za-z0-9]+"))
+                    foreach (var cls in types.Values.Distinct())
+                    {
+                        var m2 = catalog.FindMember(cls, w.Value);
+                        if (m2 == null) continue;
+                        var parts2 = new List<string>();
+                        if (!string.IsNullOrEmpty(m2.Note)) parts2.Add(m2.Note);
+                        if (parts2.Count == 0) continue;
+                        var l2 = "- " + cls + "." + w.Value + ": " + string.Join(" / ", parts2);
+                        if (!lines.Contains(l2) && !mentioned.Contains(l2)) mentioned.Add(l2);
+                    }
+            lines.AddRange(mentioned.Take(6));
             return lines.Count == 0 ? "" : "실패한 case 가 쓴 멤버의 카탈로그 설명(실패 원인은 대개 여기 있다):\n" + string.Join("\n", lines) + "\n";
         }
 

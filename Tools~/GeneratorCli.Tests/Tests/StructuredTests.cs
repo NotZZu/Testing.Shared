@@ -243,5 +243,15 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(hint, Does.Contain("IngredientItem.AddProgress: "));
             Assert.That(hint, Does.Not.Contain("Nope"));
         }
+        [Test]
+        public void repair_카탈로그_설명이_가리키는_다른_멤버의_설명도_붙인다()
+        {
+            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"create\",\"as\":\"cuttingStation\",\"type\":\"CuttingStation\"},"
+                + "{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},"
+                + "{\"op\":\"call\",\"target\":\"cuttingStation\",\"method\":\"TryPlace\",\"args\":[{\"ref\":\"ingredientItem\"}]}]}");
+            var hint = GenerationPipeline.NotesHint(prev, Fx.Catalog);
+            Assert.That(hint, Does.Contain("CuttingStation.TryPlace: "));
+            Assert.That(hint, Does.Contain("CuttingStation.CanAccept: "));
+        }
     }
 }
