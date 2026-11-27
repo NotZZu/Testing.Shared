@@ -326,7 +326,25 @@ namespace Testing.Shared.Generator
                     foreach (var name in used.Distinct())
                     {
                         if (defined.Contains(name) || !byVar.TryGetValue(name, out var type)) continue;
-                        // 이미 만든 객체가 RequireComponent 로 자동으로 붙이는 클래스라면 그 객체를 뜻했을 수 있어 넣지 않는다.
+                        // 이미 만든 객체가 RequireComponent 로 자동으로 붙이는 클래스라면 그 자동 부착 컴포넌트를 뜻한 것이다.
+                        // 검증기 안내대로, 그 컴포넌트를 먼저 만들고 본체를 그 변수에 on 으로 붙이게 바꾼다(본체에 on 이 없을 때만).
+                        var hostIndex = -1;
+                        for (var h = 0; h < i; h++)
+                        {
+                            var hs = steps[h] as Dictionary<string, object>;
+                            if (hs == null || (hs.TryGetValue("op", out var hop) ? hop as string : null) != "create") continue;
+                            var ht = hs.TryGetValue("type", out var htv) ? htv as string : null;
+                            if (ht != null && catalog.Get(ht)?.Requires.Contains(type) == true && !hs.ContainsKey("on")) { hostIndex = h; break; }
+                        }
+                        if (hostIndex >= 0)
+                        {
+                            ((Dictionary<string, object>)steps[hostIndex])["on"] = name;
+                            steps.Insert(hostIndex, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", type } });
+                            defined.Add(name);
+                            definedTypes.Add(type);
+                            i++;
+                            continue;
+                        }
                         if (definedTypes.Any(t => catalog.Get(t)?.Requires.Contains(type) == true)) continue;
                         steps.Insert(i, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", type } });
                         defined.Add(name);
