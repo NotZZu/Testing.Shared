@@ -246,6 +246,7 @@ namespace Testing.Shared.Generator
                     var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
                     pre.AddRange(v.Issues);
                     if (options.SeamHints) CheckEntryPoint(wrapped, req, pre, catalog);
+                    CheckAssumeFields(wrapped, catalog, pre);
                     // 준비 단계를 바꿨으면 실제 값도 바뀔 수 있으므로 But was 를 따르라고 하지 않고 계산하라고 한다.
                     var newCase = wrapped.TryGetValue("cases", out var wc0) && wc0 is List<object> wcl0 ? wcl0.OfType<Dictionary<string, object>>().FirstOrDefault() : null;
                     var setupChanged = failedCase != null && newCase != null && SetupSignature(newCase) != SetupSignature(failedCase);
@@ -500,6 +501,51 @@ namespace Testing.Shared.Generator
             }
             MergeCases(req, catalog, corpus2.ToString(), design, wrappedList, result);
             return result;
+        }
+
+        /// <summary>
+        /// assume 으로 참이길 바라는 호출 결과가 그 객체의 공개 필드를 읽는데(카탈로그 설명에 필드 이름이 있음) 그 필드를 정하지 않은 경우.
+        /// 데이터 객체는 만들면 기본값이라 준비 확인이 늘 어긋난다(예: Choppable 기본 false 인데 CanChop 이 참이길 바람).
+        /// </summary>
+        public static void CheckAssumeFields(Dictionary<string, object> wrapped, ApiCatalog catalog, ValidationResult issues)
+        {
+            if (catalog == null || !(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var types = new Dictionary<string, string>();
+                var setFields = new Dictionary<string, HashSet<string>>();
+                var results = new Dictionary<string, (string target, string method)>();
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var x = steps[i] as Dictionary<string, object>;
+                    if (x == null) continue;
+                    var op = x.TryGetValue("op", out var o) ? o as string : null;
+                    var target = x.TryGetValue("target", out var tg) ? tg as string : null;
+                    if (op == "create" && x.TryGetValue("as", out var a) && a is string an && x.TryGetValue("type", out var t) && t is string tn)
+                    {
+                        types[an] = tn;
+                        setFields[an] = new HashSet<string>(x.TryGetValue("fields", out var f) && f is Dictionary<string, object> fd ? fd.Keys : Enumerable.Empty<string>());
+                    }
+                    if (op == "setField" && target != null && x.TryGetValue("field", out var fv) && fv is string fs && setFields.TryGetValue(target, out var sf0)) sf0.Add(fs);
+                    if ((op == "call" || op == "invokePrivate") && target != null && x.TryGetValue("as", out var rv) && rv is string rn && x.TryGetValue("method", out var mv) && mv is string mn)
+                        results[rn] = (target, mn);
+                    if (op != "assume" || !(x.TryGetValue("actual", out var ac) && ac is Dictionary<string, object> ad)) continue;
+                    var isTrue = x.TryGetValue("is", out var iv) && iv as string == "true";
+                    if (!isTrue || !(ad.TryGetValue("target", out var at) && at is string atn) || ad.ContainsKey("member") || !results.TryGetValue(atn, out var call)) continue;
+                    if (!types.TryGetValue(call.target, out var cls) || !setFields.TryGetValue(call.target, out var sf)) continue;
+                    var m = catalog.FindMember(cls, call.method);
+                    if (m == null || string.IsNullOrEmpty(m.Note)) continue;
+                    foreach (System.Text.RegularExpressions.Match w in System.Text.RegularExpressions.Regex.Matches(m.Note, @"[A-Z][A-Za-z0-9]+"))
+                    {
+                        var fm = catalog.FindMember(cls, w.Value);
+                        if (fm == null || fm.MemberKind != "field" || !fm.IsPublic || sf.Contains(w.Value)) continue;
+                        issues.Add("cases[0].steps[" + i + "]", call.target + "." + call.method + " 가 참이길 assume 하지만 이 메서드는 " + w.Value + " 를 읽는다(카탈로그: " + m.Note
+                            + "). " + call.target + " 를 만드는 create 의 fields 로 " + w.Value + " 를 정한다. 만들면 모든 필드는 기본값이다" + (string.IsNullOrEmpty(fm.Note) ? "" : "(" + fm.Note + ")"));
+                        break;
+                    }
+                }
+            }
         }
 
         /// <summary>진입점 메서드마다 그 메서드를 부르는 단계의 모양. 공개 여부와 static 에 맞춰 call 이나 invokePrivate 를 고른다.</summary>

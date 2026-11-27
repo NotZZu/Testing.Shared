@@ -253,5 +253,19 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(hint, Does.Contain("CuttingStation.TryPlace: "));
             Assert.That(hint, Does.Contain("CuttingStation.CanAccept: "));
         }
+        [Test]
+        public void assume_로_참이길_바라는_호출이_읽는_필드를_정하지_않으면_알린다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientDefinition\",\"type\":\"IngredientDefinition\"},"
+                + "{\"op\":\"call\",\"target\":\"ingredientDefinition\",\"method\":\"CanChop\",\"args\":[{\"enum\":\"ProcessState\",\"name\":\"Raw\"}],\"as\":\"result\"},"
+                + "{\"op\":\"assume\",\"actual\":{\"target\":\"result\"},\"is\":\"true\"}]}]}");
+            var issues = new ValidationResult();
+            GenerationPipeline.CheckAssumeFields(w, Fx.Catalog, issues);
+            Assert.That(issues.ToFeedback(), Does.Contain("fields 로 Choppable"));
+            var ok = (Dictionary<string, object>)Json.Parse(Json.ReSerialize(w).Replace("\"type\":\"IngredientDefinition\"}", "\"type\":\"IngredientDefinition\",\"fields\":{\"Choppable\":true}}"));
+            var issues2 = new ValidationResult();
+            GenerationPipeline.CheckAssumeFields(ok, Fx.Catalog, issues2);
+            Assert.That(issues2.IsValid, Is.True);
+        }
     }
 }
