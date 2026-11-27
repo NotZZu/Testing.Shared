@@ -203,9 +203,10 @@ namespace Testing.Shared.Generator
         /// <summary>TC 하나를 case(또는 변환 불가)로 바꾼다. 재시도를 다 써도 검증을 못 넘으면 null.</summary>
         private static Dictionary<string, object> ConvertCase(ILlmClient client, RequirementInput req, ApiCatalog catalog, IList<string> classes,
             string catalogText, string corpus2, TcDesign design, string designJson, IList<string> quotes, PipelineOptions options, StageReport report,
-            int i, string initialFeedback)
+            int i, string initialFeedback, Dictionary<string, object> failedCase = null)
         {
             var feedback = initialFeedback;
+            var failedExpects = failedCase != null ? ExpectSignature(failedCase) : null;
             for (var attempt = 0; attempt <= options.MaxRetries; attempt++)
             {
                 // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
@@ -242,6 +243,9 @@ namespace Testing.Shared.Generator
                     var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
                     pre.AddRange(v.Issues);
                     if (options.SeamHints) CheckEntryPoint(wrapped, req, pre);
+                    if (failedExpects != null && wrapped.TryGetValue("cases", out var wc) && wc is List<object> wcl
+                        && wcl.OfType<Dictionary<string, object>>().Any(x => ExpectSignature(x) == failedExpects))
+                        pre.Add("cases[0].steps", "실행에서 실패한 case 와 같은 확인(expect)을 다시 썼다. 실패 메시지의 실제 값(But was)이 코드의 실제 동작이다. 그 값에 맞게 기대값이나 확인 방법을 바꾼다");
                     return pre;
                 });
 
@@ -256,6 +260,16 @@ namespace Testing.Shared.Generator
                 report.Feedbacks.Add("TC " + i + ": " + vr.ToFeedback());
             }
             return null;
+        }
+
+        /// <summary>case 의 expect 들을 근거를 뺀 글로 이어 붙인 것. 실행에서 실패한 case 와 같은 확인인지 비교하는 데 쓴다.</summary>
+        private static string ExpectSignature(Dictionary<string, object> c)
+        {
+            if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
+            var parts = steps.OfType<Dictionary<string, object>>()
+                .Where(x => (x.TryGetValue("op", out var o) ? o as string : null) == "expect")
+                .Select(x => Json.ReSerialize(x.Where(kv => kv.Key != "evidence").ToDictionary(kv => kv.Key, kv => kv.Value)));
+            return string.Join("|", parts);
         }
 
         private static void MergeCases(RequirementInput req, ApiCatalog catalog, string corpus2, TcDesign design,
@@ -340,7 +354,7 @@ namespace Testing.Shared.Generator
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
                          + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n";
-                var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb);
+                var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null) return result;
                 wrappedList.Add(w);
             }
