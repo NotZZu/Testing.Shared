@@ -218,7 +218,7 @@ namespace Testing.Shared.Generator
                     options.SeamHints ? req.SeamMethods : null, options.SeamHints && req.SeamClass == "A",
                     options.SeamHints ? StaticOnlyOwners(req, catalog) : null) : null;
                 var examples = options.Examples?.Find(classes, req.Id, i);
-                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints);
+                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints, options.SeamHints ? SeamShapes(req, catalog) : null);
                 var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, report, schema);
 
                 Dictionary<string, object> wrapped = null;
@@ -498,6 +498,29 @@ namespace Testing.Shared.Generator
             }
             MergeCases(req, catalog, corpus2.ToString(), design, wrappedList, result);
             return result;
+        }
+
+        /// <summary>진입점 메서드마다 그 메서드를 부르는 단계의 모양. 공개 여부와 static 에 맞춰 call 이나 invokePrivate 를 고른다.</summary>
+        public static string SeamShapes(RequirementInput req, ApiCatalog catalog)
+        {
+            if (req.SeamMethods == null || catalog == null) return null;
+            var sb = new StringBuilder();
+            foreach (var sm in req.SeamMethods)
+            {
+                var parts = sm.Split('.');
+                var m = parts.Length == 2 ? catalog.FindMember(parts[0], parts[1]) : null;
+                if (m == null || m.MemberKind != "method") continue;
+                var op = m.IsPublic ? "call" : "invokePrivate";
+                var head = m.Signature.Split('(')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                var returnsValue = head.Length >= 2 && head[head.Length - 2] != "void";
+                var var0 = char.ToLowerInvariant(parts[0][0]) + parts[0].Substring(1);
+                sb.Append("- ").Append(m.Signature).Append(": {\"op\":\"").Append(op).Append('"')
+                  .Append(m.IsStatic ? ",\"static\":true,\"type\":\"" + parts[0] + "\"" : ",\"target\":\"" + var0 + "\"")
+                  .Append(",\"method\":\"").Append(parts[1]).Append("\",\"args\":[...]")
+                  .Append(returnsValue ? ",\"as\":\"result\"" : "").Append('}')
+                  .Append(m.IsStatic ? " (static 이라 객체를 만들지 않는다)" : "").Append('\n');
+            }
+            return sb.Length == 0 ? null : sb.ToString();
         }
 
         /// <summary>진입점이 모두 정적 메서드면 그 클래스들(객체를 만들 필요가 없는 순수 계산). 아니면 빈 목록.</summary>

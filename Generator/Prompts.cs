@@ -209,7 +209,7 @@ EditMode 시험 준비 규칙
 
         /// <summary>TC 하나만 case 로 바꾸게 하는 2단계 프롬프트. 출력은 {"case": {...}} 또는 {"unconvertible": "사유"}.</summary>
         public static Prompt BuildStage2Case(RequirementInput req, string designJson, int designIndex, string designTitle,
-            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false, bool namingRule = false, IList<string> examples = null, bool seamHint = false)
+            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false, bool namingRule = false, IList<string> examples = null, bool seamHint = false, string seamShapes = null)
         {
             var sb = new StringBuilder();
             sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
@@ -220,7 +220,11 @@ EditMode 시험 준비 규칙
             sb.Append(Example(autoEvidence, true)).Append("\n\n");
             if (namingRule) sb.Append(NamingRule).Append("\n\n");
             if (seamHint && !string.IsNullOrWhiteSpace(req.SeamHint))
-                sb.Append("## 이 요구사항의 시험 진입점(사전 분석)\n").Append(req.SeamHint.Trim()).Append("\n\n");
+            {
+                sb.Append("## 이 요구사항의 시험 진입점(사전 분석)\n").Append(req.SeamHint.Trim()).Append('\n');
+                if (!string.IsNullOrEmpty(seamShapes)) sb.Append("진입점을 부르는 단계의 모양(인자 값은 TC 에 맞춘다):\n").Append(seamShapes);
+                sb.Append('\n');
+            }
             if (examples != null && examples.Count > 0)
             {
                 sb.Append("## 검증을 통과한 다른 TC 의 case 예시(같은 클래스를 씀. 준비 순서와 모양을 참고하고 값과 확인 내용은 이번 TC 에 맞춘다)\n");
