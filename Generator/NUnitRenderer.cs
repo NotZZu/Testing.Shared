@@ -33,6 +33,11 @@ namespace Testing.Shared.Generator
     {
         public const double DefaultTolerance = 0.0001;
 
+        /// <summary>
+        /// 실험용: assume 을 Assert 로 쓴다. 준비 오류가 보류(Inconclusive)로 묻히지 않고 실패 메시지로 보고서에 남아 repair 에 쓸 수 있다.
+        /// </summary>
+        public static bool AssumeAsAssert;
+
         public static string RenderFile(string className, IList<RenderUnit> units, ApiCatalog catalog, RenderOptions options)
         {
             var sb = new StringBuilder();
@@ -232,7 +237,7 @@ namespace Testing.Shared.Generator
             var message = isAssume
                 ? "준비 단계 확인 실패(검증 대상이 아니라 시험 준비가 잘못됨)" + (string.IsNullOrEmpty(s.Why) ? "" : ": " + OneLine(s.Why).Replace("{", "(").Replace("}", ")"))
                 : "근거: " + OneLine(s.Evidence ?? "").Replace("{", "(").Replace("}", ")");
-            sb.Append(indent).Append(isAssume ? "Assume.That(" : "Assert.That(").Append(actual).Append(", ").Append(constraint).Append(", ").Append(Literal(message)).Append(");\n");
+            sb.Append(indent).Append(isAssume && !AssumeAsAssert ? "Assume.That(" : "Assert.That(").Append(actual).Append(", ").Append(constraint).Append(", ").Append(Literal(message)).Append(");\n");
         }
 
         // ---------------------------------------------------------------- 값

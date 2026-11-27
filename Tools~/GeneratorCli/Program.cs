@@ -17,7 +17,7 @@ namespace Testing.Shared.Generator.Cli
            [--allow-unpriced true] [--knowledge <참고 지식 파일>]
            [--evidence-ref true] [--plan-per-case true] [--reasoning true] [--structured true|false] [--retry-temperature 0.3] [--self-examples true] [--seam-hints true]
            (작은 로컬 모델용: 근거 번호 선택, TC 단위 2단계 호출, 준비 순서 먼저 쓰기, JSON 스키마 강제)
-  render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시]
+  render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시] [--assume-as-assert true]
            (모델 호출 없이 <아이디>.design.json, <아이디>.plan.json 을 검증하고 시험 코드로 바꿈)
   repair   (generate 와 같은 인자) --plans <JSON 폴더> --failures <실패.json>
            (Unity 실행에서 실패한 case 만 실패 메시지를 주고 다시 만든다. 로컬 프로필 전용)
@@ -62,6 +62,7 @@ namespace Testing.Shared.Generator.Cli
                     var outFile = Require(o, "out");
                     var className = o.TryGetValue("class", out var cn) ? cn : Path.GetFileNameWithoutExtension(outFile);
                     var tag = o.TryGetValue("model-tag", out var mt) ? mt : "";
+                    NUnitRenderer.AssumeAsAssert = o.TryGetValue("assume-as-assert", out var aa) && aa == "true";
                     return Commands.Render(rinputs, Require(o, "plans"), outFile, className, tag, new CommandEnvironment());
                 }
                 if (!o.TryGetValue("models", out var modelsPath)) { Console.WriteLine("--models 필요\n" + Usage); return 2; }
