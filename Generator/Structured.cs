@@ -616,9 +616,12 @@ namespace Testing.Shared.Generator
         /// allowUnconvertible 이 false 면 case 만 허용한다(재시도에서 오류를 고치는 대신 변환 불가로 도망가는 것을 막는다).
         /// </summary>
         public static string Stage2Case(ApiCatalog catalog, IList<string> classes, bool autoEvidence, int designIndex, bool reasoning = false,
-            bool allowUnconvertible = true, bool allowDeltaTime = true, ICollection<string> privateWhitelist = null, bool publicOnly = false)
+            bool allowUnconvertible = true, bool allowDeltaTime = true, ICollection<string> privateWhitelist = null, bool publicOnly = false,
+            ICollection<string> staticOnlyClasses = null)
         {
             var idx = new List<object> { (double)designIndex };
+            if (staticOnlyClasses != null && staticOnlyClasses.Count > 0)
+                classes = classes.Where(c => !staticOnlyClasses.Contains(c)).Concat(staticOnlyClasses.Select(c => "static:" + c)).ToList();
             var caseSchema = Case(catalog, classes, autoEvidence, idx, allowDeltaTime, privateWhitelist, publicOnly);
             var branches = new List<object>
             {
@@ -664,8 +667,11 @@ namespace Testing.Shared.Generator
             // 비공개 메서드(리플렉션 호출)는 진입점 분석에 적힌 것만. 목록이 비어 있으면 제한하지 않는다.
             var whitelist = privateWhitelist != null && privateWhitelist.Count > 0 ? new HashSet<string>(privateWhitelist.Select(w => w.Split('.').Last())) : null;
             bool PrivOk(CatalogMember m) => whitelist == null || m.Names.Any(whitelist.Contains);
-            var known = classes.Where(catalog.Has).Distinct().ToList();
-            var objectClasses = known.Where(c => catalog.Get(c).IsCreatable).ToList();
+            // "static:클래스" 는 정적 메서드만 쓰는 클래스다(진입점이 모두 순수 계산 정적 메서드인 경우). 객체로 만들지 않는다.
+            var staticOnly = classes.Where(c => c.StartsWith("static:", StringComparison.Ordinal)).Select(c => c.Substring(7)).ToList();
+            classes = classes.Where(c => !c.StartsWith("static:", StringComparison.Ordinal)).ToList();
+            var known = classes.Concat(staticOnly).Where(catalog.Has).Distinct().ToList();
+            var objectClasses = classes.Where(catalog.Has).Distinct().Where(c => catalog.Get(c).IsCreatable).ToList();
             var components = objectClasses.Where(c => catalog.Get(c).Kind == "component").ToList();
             var anyObject = objectClasses.Count > 0 ? VarOf(objectClasses) : O("type", "string", "maxLength", 1.0);
 
