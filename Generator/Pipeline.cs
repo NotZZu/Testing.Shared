@@ -246,10 +246,17 @@ namespace Testing.Shared.Generator
                     var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
                     pre.AddRange(v.Issues);
                     if (options.SeamHints) CheckEntryPoint(wrapped, req, pre);
-                    if (failedExpects != null && wrapped.TryGetValue("cases", out var wc) && wc is List<object> wcl
-                        && wcl.OfType<Dictionary<string, object>>().Any(x => ExpectSignature(x) == failedExpects))
+                    // 준비 단계를 바꿨으면 실제 값도 바뀔 수 있으므로 But was 를 따르라고 하지 않고 계산하라고 한다.
+                    var newCase = wrapped.TryGetValue("cases", out var wc0) && wc0 is List<object> wcl0 ? wcl0.OfType<Dictionary<string, object>>().FirstOrDefault() : null;
+                    var setupChanged = failedCase != null && newCase != null && SetupSignature(newCase) != SetupSignature(failedCase);
+                    var sameExpect = failedExpects != null && newCase != null && ExpectSignature(newCase) == failedExpects;
+                    string fx = null, fw = null;
+                    var repeated = failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out fx, out fw);
+                    if ((sameExpect || repeated) && setupChanged)
+                        pre.Add("cases[0].steps", "준비를 바꿨지만 기대값은 실행에서 이미 틀린 값" + (fx != null ? " " + fx : "") + " 그대로다. 바뀐 준비에서 나올 값을 카탈로그 설명의 계산식과 기본값으로 계산해 {\"expr\": \"식\"} 으로 쓴다");
+                    else if (sameExpect)
                         pre.Add("cases[0].steps", "실행에서 실패한 case 와 같은 확인(expect)을 다시 썼다. 실패 메시지의 실제 값(But was)이 코드의 실제 동작이다. 그 값에 맞게 기대값이나 확인 방법을 바꾼다");
-                    if (failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out var fx, out var fw))
+                    else if (repeated)
                         pre.Add("cases[0].steps", "실패 메시지의 Expected 값 " + fx + " 을 다시 기대했다. 실행에서 실제로 나온 값은 But was 의 " + fw + " 이다. 그 값(또는 그 값을 만드는 식)을 기대한다");
                     return pre;
                 });
@@ -360,6 +367,15 @@ namespace Testing.Shared.Generator
                 }
             }
             return false;
+        }
+
+        /// <summary>case 의 expect, assume 이 아닌 준비 단계를 이어 붙인 것. 준비를 바꿨는지 비교하는 데 쓴다.</summary>
+        private static string SetupSignature(Dictionary<string, object> c)
+        {
+            if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
+            return string.Join("|", steps.OfType<Dictionary<string, object>>()
+                .Where(x => { var op = x.TryGetValue("op", out var o) ? o as string : null; return op != "expect" && op != "assume"; })
+                .Select(x => Json.ReSerialize(x.Where(kv => kv.Key != "as").ToDictionary(kv => kv.Key, kv => kv.Value))));
         }
 
         /// <summary>case 의 expect 들을 근거를 뺀 글로 이어 붙인 것. 실행에서 실패한 case 와 같은 확인인지 비교하는 데 쓴다.</summary>
