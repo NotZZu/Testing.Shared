@@ -523,6 +523,9 @@ namespace Testing.Shared.Generator
                         var values = catalog.EnumValues(pars[i]);
                         if (args[i] is string sval && values != null && values.Contains(sval))
                             args[i] = new Dictionary<string, object> { { "enum", pars[i] }, { "name", sval } };
+                        // 열거형 자리에 쓴 정수는 선언 순서의 값으로 본다(카탈로그 values 는 선언 순서).
+                        else if (args[i] is double dv && values != null && dv == Math.Floor(dv) && dv >= 0 && dv < values.Count)
+                            args[i] = new Dictionary<string, object> { { "enum", pars[i] }, { "name", values.ElementAt((int)dv) } };
                     }
                 }
             }
