@@ -231,6 +231,7 @@ namespace Testing.Shared.Generator
                     ResponseNormalizer.RenameShadowedResults(wrapped);
                     ResponseNormalizer.FixPatterns(wrapped);
                     ResponseNormalizer.DropVoidResults(wrapped, catalog);
+                    if (initialFeedback != null) ResponseNormalizer.ExpectLogsSeenAtRuntime(wrapped, initialFeedback);
                     if (!firstTry && wrapped.ContainsKey("unconvertible"))
                     {
                         pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");

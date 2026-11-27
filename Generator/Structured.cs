@@ -474,6 +474,24 @@ namespace Testing.Shared.Generator
                 .Select(w => w.Length >= 2 ? (w[0] == "out" || w[0] == "ref" || w[0] == "in" ? w[1] : w[0]) : "").ToList();
         }
 
+        /// <summary>
+        /// 실행 결과 메시지에 EditMode Destroy 오류 로그가 찍혔다고 나오면(예상하지 못한 로그로 시험이 실패),
+        /// 다시 만든 case 에 그 로그를 예상하는 expectLog 가 없을 때 맨 앞에 넣는다. 실제 실행에서 본 사실만 반영한다.
+        /// </summary>
+        public static void ExpectLogsSeenAtRuntime(object parsed, string runtimeMessage)
+        {
+            const string destroy = "Destroy may not be called from edit mode";
+            if (runtimeMessage == null || runtimeMessage.IndexOf(destroy, StringComparison.Ordinal) < 0) return;
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                if (steps.OfType<Dictionary<string, object>>().Any(x => (x.TryGetValue("op", out var o) ? o as string : null) == "expectLog")) continue;
+                steps.Insert(0, new Dictionary<string, object> { { "op", "expectLog" }, { "pattern", destroy }, { "level", "Error" } });
+            }
+        }
+
         /// <summary>시그니처에서 기본값 없는 매개변수의 형식 목록. 읽지 못하면 null.</summary>
         private static List<string> RequiredParamTypes(string signature)
         {
