@@ -224,5 +224,15 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(text, Does.Contain("\"method\":\"TryPlace\",\"args\":[{\"ref\":\"ingredientItem\"}],\"as\":\"result\"},{\"op\":\"assume\",\"actual\":{\"target\":\"result\"},\"is\":\"true\""));
             Assert.That(text, Does.Contain("cuttingStation.TryPlace(ingredientItem)"));
         }
+        [Test]
+        public void 숫자로_적은_dt_기대도_실제_값이_정수보다_조금_작으면_다시_채움으로_해석한다()
+        {
+            var lit = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"measureDt\",\"as\":\"dt\"},{\"op\":\"expect\",\"expected\":-1.06688154}]}");
+            Assert.That(GenerationPipeline.DtHint(lit, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f"), Does.Contain("value 를 20 으로"));
+            var again = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":-1,\"dt\":\"dt\"}}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedExpected(again, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out _, out _), Is.True);
+            var fixedOne = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":20,\"dt\":\"dt\"}}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedExpected(fixedOne, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out _, out _), Is.False);
+        }
     }
 }

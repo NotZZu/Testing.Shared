@@ -276,13 +276,22 @@ namespace Testing.Shared.Generator
             if (prev == null || !(prev.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
             var em = steps.OfType<Dictionary<string, object>>()
                 .Select(x => x.TryGetValue("expectedMinus", out var v) ? v as Dictionary<string, object> : null).FirstOrDefault(x => x != null);
-            if (em == null || !(em.TryGetValue("value", out var sv) && sv is double start)) return "";
             var me = System.Text.RegularExpressions.Regex.Match(message ?? "", @"Expected:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)");
             var mb = System.Text.RegularExpressions.Regex.Match(message ?? "", @"But was:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)");
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             if (!me.Success || !mb.Success) return "";
             var e = double.Parse(me.Groups[1].Value, inv);
             var w = double.Parse(mb.Groups[1].Value, inv);
+            if (em == null || !(em.TryGetValue("value", out var sv) && sv is double start))
+            {
+                // dt 를 잰 case 인데 기대값을 숫자로 적은 경우: 실제 값이 정수 K 보다 조금 작으면 K 에서 dt 만큼 줄어든 값으로 본다.
+                var measured = steps.OfType<Dictionary<string, object>>().Any(x => (x.TryGetValue("op", out var o) ? o as string : null) == "measureDt");
+                var kk = Math.Ceiling(w);
+                if (measured && kk != 0 && kk - w > 0 && kk - w < 0.5)
+                    return "해석: 실제 값 " + w.ToString(inv) + " 은 " + kk.ToString(inv) + " - dt 로 보인다. 값이 " + kk.ToString(inv)
+                           + " 으로 (다시) 채워진 뒤 dt 만큼 줄었다. expectedMinus 의 value 를 " + kk.ToString(inv) + " 으로 쓴다. 그 값이 카탈로그의 어떤 필드(최대값, 기본값)인지 찾아 시험 이름에 반영한다.\n";
+                return "";
+            }
             var dt = start - e;
             if (Math.Abs(w - start) < 1e-3 || Math.Abs(w) < 1e-3)
                 return "해석: 실패한 case 는 '" + start.ToString(inv) + " - dt' 를 기대했지만 실제 값은 " + w.ToString(inv) + " 에서 바뀌지 않았다. 이 상황에서 값은 고정된다. "
@@ -314,7 +323,11 @@ namespace Testing.Shared.Generator
                 if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
                 foreach (var x in steps.OfType<Dictionary<string, object>>())
                 {
-                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect" || !x.TryGetValue("expected", out var v)) continue;
+                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect") continue;
+                    // '시작값 - dt' 로 다시 쓴 같은 기대: 시작값 - Expected 가 한 프레임 dt(0~1) 범위면 같은 값이다.
+                    if (!isBool && x.TryGetValue("expectedMinus", out var emv) && emv is Dictionary<string, object> emd
+                        && emd.TryGetValue("value", out var sv2) && sv2 is double sd && sd - ev > 0 && sd - ev < 1) return true;
+                    if (!x.TryGetValue("expected", out var v)) continue;
                     if (isBool && v is bool b && b == (expectedText == "True")) return true;
                     if (!isBool && v is double d && Math.Abs(d - ev) < 1e-3) return true;
                 }
