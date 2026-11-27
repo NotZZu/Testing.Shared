@@ -194,5 +194,35 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(Json.ReSerialize(plan), Is.EqualTo("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientDefinition\",\"type\":\"IngredientDefinition\"},"
                 + "{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},{\"op\":\"call\",\"target\":\"ingredientItem\",\"method\":\"Initialize\",\"args\":[{\"ref\":\"ingredientDefinition\"}]},{\"op\":\"expect\"}]}]}"));
         }
+        [Test]
+        public void 실패한_dt_감소_기대는_실패_메시지로_고정과_다시_채움을_구분해_알려_준다()
+        {
+            var fixedCase = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":0,\"dt\":\"dt\"}}]}");
+            Assert.That(GenerationPipeline.DtHint(fixedCase, "Expected: -0.0668815374f +/- 0.001 But was: 0.0f"), Does.Contain("expected 를 0 으로"));
+            var refill = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":-1,\"dt\":\"dt\"}}]}");
+            Assert.That(GenerationPipeline.DtHint(refill, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f"), Does.Contain("value 를 20 으로"));
+            Assert.That(GenerationPipeline.DtHint(refill, "Expected: 3 But was: 4"), Does.Contain("이유를 찾아"));
+        }
+        [Test]
+        public void 실패_메시지의_Expected_값을_숫자로_다시_적으면_거부한다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"approx\",\"expected\":-1.06688154}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedExpected(w, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out var e, out var b), Is.True);
+            Assert.That(b, Is.EqualTo("19.9331188"));
+            var ok = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"equal\",\"expected\":false}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedExpected(ok, "Expected: True But was: False", out _, out _), Is.False);
+            Assert.That(GenerationPipeline.RepeatsFailedExpected(ok, "Expected: False But was: True", out _, out _), Is.True);
+        }
+        [Test]
+        public void 결과를_받지_않은_Try_준비_호출은_assume_으로_성공을_확인한다()
+        {
+            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"cuttingStation\",\"type\":\"CuttingStation\"},"
+                + "{\"op\":\"call\",\"target\":\"cuttingStation\",\"method\":\"TryPlace\",\"args\":[{\"ref\":\"ingredientItem\"}]},"
+                + "{\"op\":\"call\",\"target\":\"cuttingStation\",\"method\":\"OnWorkHeld\",\"args\":[1]},{\"op\":\"expect\"}]}]}");
+            ResponseNormalizer.AssumeTryCalls(plan, Fx.Catalog);
+            var text = Json.ReSerialize(plan);
+            Assert.That(text, Does.Contain("\"method\":\"TryPlace\",\"args\":[{\"ref\":\"ingredientItem\"}],\"as\":\"result\"},{\"op\":\"assume\",\"actual\":{\"target\":\"result\"},\"is\":\"true\""));
+            Assert.That(text, Does.Contain("cuttingStation.TryPlace(ingredientItem)"));
+        }
     }
 }

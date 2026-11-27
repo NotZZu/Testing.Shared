@@ -235,6 +235,7 @@ namespace Testing.Shared.Generator
                     ResponseNormalizer.RenameShadowedResults(wrapped);
                     ResponseNormalizer.FixPatterns(wrapped);
                     ResponseNormalizer.DropVoidResults(wrapped, catalog);
+                    ResponseNormalizer.AssumeTryCalls(wrapped, catalog);
                     if (initialFeedback != null) ResponseNormalizer.ExpectLogsSeenAtRuntime(wrapped, initialFeedback);
                     if (!firstTry && wrapped.ContainsKey("unconvertible"))
                     {
@@ -248,6 +249,8 @@ namespace Testing.Shared.Generator
                     if (failedExpects != null && wrapped.TryGetValue("cases", out var wc) && wc is List<object> wcl
                         && wcl.OfType<Dictionary<string, object>>().Any(x => ExpectSignature(x) == failedExpects))
                         pre.Add("cases[0].steps", "실행에서 실패한 case 와 같은 확인(expect)을 다시 썼다. 실패 메시지의 실제 값(But was)이 코드의 실제 동작이다. 그 값에 맞게 기대값이나 확인 방법을 바꾼다");
+                    if (failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out var fx, out var fw))
+                        pre.Add("cases[0].steps", "실패 메시지의 Expected 값 " + fx + " 을 다시 기대했다. 실행에서 실제로 나온 값은 But was 의 " + fw + " 이다. 그 값(또는 그 값을 만드는 식)을 기대한다");
                     return pre;
                 });
 
@@ -262,6 +265,61 @@ namespace Testing.Shared.Generator
                 report.Feedbacks.Add("TC " + i + ": " + vr.ToFeedback());
             }
             return null;
+        }
+
+        /// <summary>
+        /// 실패한 case 가 '시작값 - dt' 를 기대했을 때, 실패 메시지의 Expected 와 But was 로 실제 동작을 풀어 알려 준다.
+        /// dt = 시작값 - Expected. But was 가 시작값이나 0 이면 고정, But was + dt 가 정수에 가까우면 그 값으로 다시 채워진 뒤 줄어든 것이다.
+        /// </summary>
+        public static string DtHint(Dictionary<string, object> prev, string message)
+        {
+            if (prev == null || !(prev.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
+            var em = steps.OfType<Dictionary<string, object>>()
+                .Select(x => x.TryGetValue("expectedMinus", out var v) ? v as Dictionary<string, object> : null).FirstOrDefault(x => x != null);
+            if (em == null || !(em.TryGetValue("value", out var sv) && sv is double start)) return "";
+            var me = System.Text.RegularExpressions.Regex.Match(message ?? "", @"Expected:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)");
+            var mb = System.Text.RegularExpressions.Regex.Match(message ?? "", @"But was:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)");
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (!me.Success || !mb.Success) return "";
+            var e = double.Parse(me.Groups[1].Value, inv);
+            var w = double.Parse(mb.Groups[1].Value, inv);
+            var dt = start - e;
+            if (Math.Abs(w - start) < 1e-3 || Math.Abs(w) < 1e-3)
+                return "해석: 실패한 case 는 '" + start.ToString(inv) + " - dt' 를 기대했지만 실제 값은 " + w.ToString(inv) + " 에서 바뀌지 않았다. 이 상황에서 값은 고정된다. "
+                       + "expectedMinus 를 쓰지 말고 is 를 equal, expected 를 " + w.ToString(inv) + " 으로 쓴다.\n";
+            var k = w + dt;
+            if (dt > 0 && dt < 1 && Math.Abs(k - Math.Round(k)) < 0.01)
+                return "해석: 실제 값 " + w.ToString(inv) + " 은 " + Math.Round(k).ToString(inv) + " - dt 다. 값이 " + Math.Round(k).ToString(inv)
+                       + " 으로 다시 채워진 뒤 dt 만큼 줄었다. expectedMinus 의 value 를 " + Math.Round(k).ToString(inv) + " 으로 쓴다. 그 값이 카탈로그의 어떤 필드(최대값, 기본값)인지 찾아 시험 이름에 반영한다.\n";
+            return "해석: 실패한 case 는 '" + start.ToString(inv) + " - dt' 를 기대했지만 실제 값은 " + w.ToString(inv) + " 이었다. 카탈로그 설명으로 이 값이 나오는 이유를 찾아 기대값을 고친다.\n";
+        }
+
+        /// <summary>
+        /// 고친 case 의 expect 기대값이 실행 실패 메시지의 Expected 값과 같은지(실패한 값을 숫자로 옮겨 적기만 한 경우).
+        /// </summary>
+        public static bool RepeatsFailedExpected(Dictionary<string, object> wrapped, string message, out string expectedText, out string butWasText)
+        {
+            expectedText = butWasText = null;
+            if (string.IsNullOrEmpty(message)) return false;
+            var me = System.Text.RegularExpressions.Regex.Match(message, @"Expected:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|True|False)f?");
+            var mb = System.Text.RegularExpressions.Regex.Match(message, @"But was:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|True|False)f?");
+            if (!me.Success || !mb.Success) return false;
+            expectedText = me.Groups[1].Value; butWasText = mb.Groups[1].Value;
+            if (expectedText == butWasText) return false;
+            var isBool = expectedText == "True" || expectedText == "False";
+            double.TryParse(expectedText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ev);
+            if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases)) return false;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                foreach (var x in steps.OfType<Dictionary<string, object>>())
+                {
+                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect" || !x.TryGetValue("expected", out var v)) continue;
+                    if (isBool && v is bool b && b == (expectedText == "True")) return true;
+                    if (!isBool && v is double d && Math.Abs(d - ev) < 1e-3) return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>case 의 expect 들을 근거를 뺀 글로 이어 붙인 것. 실행에서 실패한 case 와 같은 확인인지 비교하는 데 쓴다.</summary>
@@ -356,10 +414,7 @@ namespace Testing.Shared.Generator
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
                          + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n"
-                         + (prev != null && Json.ReSerialize(prev).Contains("expectedMinus")
-                            ? "실패한 case 는 '시작값 - dt' 를 기대했지만 실제 값은 그렇게 줄지 않았다. 이 상황에서는 값이 고정되거나 다시 채워진다는 뜻이다. "
-                              + "expectedMinus 를 쓰지 말고, 카탈로그와 진입점 메모가 말하는 값을 expected 로 쓴다.\n"
-                            : "");
+                         + DtHint(prev, message);
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null)
                 {

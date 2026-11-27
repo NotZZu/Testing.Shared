@@ -296,6 +296,54 @@ namespace Testing.Shared.Generator
         }
 
         /// <summary>
+        /// 결과를 받지 않은 Try 메서드(bool 을 돌려주는 준비 호출, 예: TryPlace)는 결과를 받아 assume 으로 성공을 확인한다.
+        /// 준비가 실패하면 엉뚱한 기대값 실패 대신 '준비 오류'와 그 호출 이름이 남아, 실행 결과로 고칠 때 원인을 알 수 있다.
+        /// 첫 expect 보다 앞에 있는 호출만, case 당 assume 4개까지 넣는다.
+        /// </summary>
+        public static void AssumeTryCalls(object parsed, ApiCatalog catalog)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var types = new Dictionary<string, string>();
+                var assumes = steps.OfType<Dictionary<string, object>>().Count(x => (x.TryGetValue("op", out var o0) ? o0 as string : null) == "assume");
+                var text = Json.ReSerialize(steps);
+                for (var i = 0; i < steps.Count && assumes < 4; i++)
+                {
+                    var step = steps[i] as Dictionary<string, object>;
+                    if (step == null) continue;
+                    var op = step.TryGetValue("op", out var o) ? o as string : null;
+                    if (op == "expect") break;
+                    if (op == "create" && step.TryGetValue("as", out var a) && a is string an && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                    if (op != "call" || step.ContainsKey("as") || !(step.TryGetValue("target", out var tg) && tg is string target)) continue;
+                    var method = step.TryGetValue("method", out var mv) ? mv as string : null;
+                    if (method == null || !method.StartsWith("Try") || !types.TryGetValue(target, out var cls)) continue;
+                    var m = catalog.FindMember(cls, method);
+                    if (m == null || m.Signature == null) continue;
+                    var head = m.Signature.Split('(')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (head.Length < 2 || head[head.Length - 2] != "bool") continue;
+
+                    string name = null;
+                    foreach (var cand in new[] { "result", "result2", "result3", "result4", "result5" })
+                        if (!text.Contains("\"" + cand + "\"")) { name = cand; break; }
+                    if (name == null) continue;
+                    text += "\"" + name + "\"";
+                    step["as"] = name;
+                    var args = step.TryGetValue("args", out var av) && av is List<object> al ? string.Join(", ", al.Select(x => x is Dictionary<string, object> d && d.TryGetValue("ref", out var r) ? r as string : Json.ReSerialize(x))) : "";
+                    steps.Insert(i + 1, new Dictionary<string, object>
+                    {
+                        { "op", "assume" }, { "actual", new Dictionary<string, object> { { "target", name } } }, { "is", "true" },
+                        { "why", target + "." + method + "(" + args + ") 가 성공해야 다음 단계를 시험할 수 있다" }
+                    });
+                    assumes++;
+                    i++;
+                }
+            }
+        }
+
+        /// <summary>
         /// 만들지 않은 객체 변수를 쓰면, 변수 이름 규칙(ingredientItem → IngredientItem)으로 클래스를 알아내 처음 쓰는 단계 앞에 create 를 넣는다.
         /// 이번 요구사항의 만들 수 있는 클래스에 해당할 때만 넣는다. 수명주기나 짝 컴포넌트 같은 준비 규칙은 그대로 검증기가 본다.
         /// </summary>
