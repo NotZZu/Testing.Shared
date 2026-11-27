@@ -245,7 +245,7 @@ namespace Testing.Shared.Generator
                     if (options.EvidenceRefs) ResponseNormalizer.FillExpectEvidence(wrapped, quotes);
                     var v = ExecPlanValidator.Validate(wrapped, req.Id, design.TestCases.Count, catalog, corpus2, out _);
                     pre.AddRange(v.Issues);
-                    if (options.SeamHints) CheckEntryPoint(wrapped, req, pre);
+                    if (options.SeamHints) CheckEntryPoint(wrapped, req, pre, catalog);
                     // 준비 단계를 바꿨으면 실제 값도 바뀔 수 있으므로 But was 를 따르라고 하지 않고 계산하라고 한다.
                     var newCase = wrapped.TryGetValue("cases", out var wc0) && wc0 is List<object> wcl0 ? wcl0.OfType<Dictionary<string, object>>().FirstOrDefault() : null;
                     var setupChanged = failedCase != null && newCase != null && SetupSignature(newCase) != SetupSignature(failedCase);
@@ -542,7 +542,7 @@ namespace Testing.Shared.Generator
         /// 진입점 분석이 있는 요구사항은 그 진입점 메서드를 하나 이상 불러야 한다.
         /// 엉뚱한 메서드만 부르고 값만 확인하는 계획(요구사항과 상관없는 시험)을 거른다.
         /// </summary>
-        private static void CheckEntryPoint(Dictionary<string, object> plan, RequirementInput req, ValidationResult issues)
+        private static void CheckEntryPoint(Dictionary<string, object> plan, RequirementInput req, ValidationResult issues, ApiCatalog catalog = null)
         {
             if (req.SeamMethods == null || req.SeamMethods.Count == 0) return;
             var names = new HashSet<string>(req.SeamMethods.Select(m => m.Split('.').Last()));
@@ -554,7 +554,8 @@ namespace Testing.Shared.Generator
                     .Where(x => x.TryGetValue("op", out var op) && (op as string == "call" || op as string == "invokePrivate"))
                     .Select(x => x.TryGetValue("method", out var m) ? m as string : null) ?? Enumerable.Empty<string>();
                 if (!calls.Any(names.Contains))
-                    issues.Add("cases[0].steps", "이 요구사항의 시험 진입점(" + string.Join(", ", req.SeamMethods) + ") 중 하나를 call 이나 invokePrivate 로 불러 그 결과를 확인해야 한다");
+                    issues.Add("cases[0].steps", "이 요구사항의 시험 진입점(" + string.Join(", ", req.SeamMethods) + ") 중 하나를 call 이나 invokePrivate 로 불러 그 결과를 확인해야 한다"
+                        + (catalog != null && SeamShapes(req, catalog) is string shapes ? ". 모양:\n" + shapes.TrimEnd() : ""));
             }
         }
 
