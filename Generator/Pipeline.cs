@@ -353,7 +353,11 @@ namespace Testing.Shared.Generator
 
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
-                         + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n";
+                         + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n"
+                         + (prev != null && Json.ReSerialize(prev).Contains("expectedMinus")
+                            ? "실패한 case 는 '시작값 - dt' 를 기대했지만 실제 값은 그렇게 줄지 않았다. 이 상황에서는 값이 고정되거나 다시 채워진다는 뜻이다. "
+                              + "expectedMinus 를 쓰지 말고, 카탈로그와 진입점 메모가 말하는 값을 expected 로 쓴다.\n"
+                            : "");
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null) return result;
                 wrappedList.Add(w);
