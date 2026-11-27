@@ -249,7 +249,9 @@ namespace Testing.Shared.Generator
                     // 준비 단계를 바꿨으면 실제 값도 바뀔 수 있으므로 But was 를 따르라고 하지 않고 계산하라고 한다.
                     var newCase = wrapped.TryGetValue("cases", out var wc0) && wc0 is List<object> wcl0 ? wcl0.OfType<Dictionary<string, object>>().FirstOrDefault() : null;
                     var setupChanged = failedCase != null && newCase != null && SetupSignature(newCase) != SetupSignature(failedCase);
-                    var sameExpect = failedExpects != null && newCase != null && ExpectSignature(newCase) == failedExpects;
+                    // 값 비교 실패(But was)일 때만 같은 확인을 거부한다. 예상하지 못한 로그 같은 실패는 확인이 맞을 수 있다.
+                    var valueMismatch = initialFeedback != null && initialFeedback.Contains("But was");
+                    var sameExpect = valueMismatch && failedExpects != null && newCase != null && ExpectSignature(newCase) == failedExpects;
                     string fx = null, fw = null;
                     var repeated = failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out fx, out fw);
                     if ((sameExpect || repeated) && setupChanged)
