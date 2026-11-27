@@ -251,10 +251,11 @@ namespace Testing.Shared.Generator
                     var newCase = wrapped.TryGetValue("cases", out var wc0) && wc0 is List<object> wcl0 ? wcl0.OfType<Dictionary<string, object>>().FirstOrDefault() : null;
                     var setupChanged = failedCase != null && newCase != null && SetupSignature(newCase) != SetupSignature(failedCase);
                     // 값 비교 실패(But was)일 때만 같은 확인을 거부한다. 예상하지 못한 로그 같은 실패는 확인이 맞을 수 있다.
-                    var valueMismatch = initialFeedback != null && initialFeedback.Contains("But was");
+                    // 준비 확인(assume)에서 멈춘 실패는 expect 까지 가지 않았으므로 expect 에 대한 거부를 하지 않는다.
+                    var valueMismatch = initialFeedback != null && initialFeedback.Contains("But was") && !initialFeedback.Contains("준비 단계 확인 실패");
                     var sameExpect = valueMismatch && failedExpects != null && newCase != null && ExpectSignature(newCase) == failedExpects;
                     string fx = null, fw = null;
-                    var repeated = failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out fx, out fw);
+                    var repeated = valueMismatch && failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out fx, out fw);
                     if ((sameExpect || repeated) && setupChanged)
                         pre.Add("cases[0].steps", "준비를 바꿨지만 기대값은 실행에서 이미 틀린 값" + (fx != null ? " " + fx : "") + " 그대로다. 바뀐 준비에서 나올 값을 카탈로그 설명의 계산식과 기본값으로 계산해 {\"expr\": \"식\"} 으로 쓴다");
                     else if (sameExpect)
