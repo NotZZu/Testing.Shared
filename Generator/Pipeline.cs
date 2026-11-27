@@ -278,6 +278,49 @@ namespace Testing.Shared.Generator
             return null;
         }
 
+        /// <summary>
+        /// 실제 값(But was)이 case 의 숫자 인자와 카탈로그 기본값(이름의 괄호 숫자, 예: ChopSeconds(2.5))의 나눗셈이나 곱셈으로 설명되면 그 식을 알려 준다.
+        /// </summary>
+        public static string RatioHint(Dictionary<string, object> prev, string message, ApiCatalog catalog)
+        {
+            if (prev == null || catalog == null || !(prev.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
+            var mb = System.Text.RegularExpressions.Regex.Match(message ?? "", @"But was:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)");
+            if (!mb.Success) return "";
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var w = double.Parse(mb.Groups[1].Value, inv);
+            if (Math.Abs(w) < 1e-6) return "";
+            var args = new List<(string where, double v)>();
+            var classes = new HashSet<string>();
+            foreach (var x in steps.OfType<Dictionary<string, object>>())
+            {
+                if (x.TryGetValue("type", out var t) && t is string tn) classes.Add(tn);
+                if (x.TryGetValue("args", out var av) && av is List<object> al && x.TryGetValue("method", out var mv))
+                    foreach (var a in al) if (a is double d && Math.Abs(d) > 1e-9) args.Add((mv + " 의 인자", d));
+                if (x.TryGetValue("fields", out var fv) && fv is Dictionary<string, object> fd)
+                    foreach (var kv in fd) if (kv.Value is double d2 && Math.Abs(d2) > 1e-9) args.Add((kv.Key, d2));
+            }
+            var consts = new List<(string name, double v)>();
+            foreach (var cls in classes)
+                foreach (var c in catalog.Chain(cls))
+                    foreach (var m in c.Members)
+                        foreach (System.Text.RegularExpressions.Match k in System.Text.RegularExpressions.Regex.Matches(m.Name ?? "", @"([A-Za-z_][A-Za-z0-9_]*)\((-?[0-9.]+)\)"))
+                            if (double.TryParse(k.Groups[2].Value, System.Globalization.NumberStyles.Float, inv, out var kvv) && Math.Abs(kvv) > 1e-9)
+                                consts.Add((c.Name + "." + k.Groups[1].Value + " 기본값", kvv));
+            foreach (var a in args)
+                foreach (var k in consts)
+                {
+                    // 정한 필드가 기본값을 덮었으면 그 기본값은 쓰지 않는다
+                    if (args.Any(o => k.name.Contains("." + o.where + " ")) ) continue;
+                    if (Math.Abs(a.v / k.v - w) < 1e-3)
+                        return "해석: 실제 값 " + w.ToString(inv) + " 은 " + a.v.ToString(inv) + " / " + k.v.ToString(inv) + " 이다(" + a.where + " ÷ " + k.name
+                               + "). expected 를 {\"expr\": \"" + a.v.ToString(inv) + " / " + k.v.ToString(inv) + "\"} 로 쓴다.\n";
+                    if (Math.Abs(a.v * k.v - w) < 1e-3)
+                        return "해석: 실제 값 " + w.ToString(inv) + " 은 " + a.v.ToString(inv) + " * " + k.v.ToString(inv) + " 이다(" + a.where + " × " + k.name
+                               + "). expected 를 {\"expr\": \"" + a.v.ToString(inv) + " * " + k.v.ToString(inv) + "\"} 로 쓴다.\n";
+                }
+            return "";
+        }
+
         /// <summary>실패한 case 가 부르고 읽은 멤버의 카탈로그 설명과 사전 상태. 실행 실패의 원인(재료가 없으면 0 등)이 대개 여기 적혀 있다.</summary>
         public static string NotesHint(Dictionary<string, object> prev, ApiCatalog catalog)
         {
@@ -489,7 +532,7 @@ namespace Testing.Shared.Generator
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
                          + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n"
-                         + DtHint(prev, message) + NotesHint(prev, catalog);
+                         + DtHint(prev, message) + RatioHint(prev, message, catalog) + NotesHint(prev, catalog);
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null)
                 {

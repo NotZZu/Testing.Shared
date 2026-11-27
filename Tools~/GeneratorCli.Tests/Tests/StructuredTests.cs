@@ -267,5 +267,13 @@ namespace Testing.Shared.Generator.Tests
             GenerationPipeline.CheckAssumeFields(ok, Fx.Catalog, issues2);
             Assert.That(issues2.IsValid, Is.True);
         }
+        [Test]
+        public void repair_실제_값이_인자와_카탈로그_기본값의_나눗셈이면_식을_알려_준다()
+        {
+            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientDefinition\",\"type\":\"IngredientDefinition\",\"fields\":{\"Choppable\":true}},"
+                + "{\"op\":\"create\",\"as\":\"cuttingStation\",\"type\":\"CuttingStation\"},{\"op\":\"call\",\"target\":\"cuttingStation\",\"method\":\"OnWorkHeld\",\"args\":[1.9]}]}");
+            var hint = GenerationPipeline.RatioHint(prev, "Expected: 1 But was: 0.75999999f", Fx.Catalog);
+            Assert.That(hint, Does.Contain("1.9 / 2.5"));
+        }
     }
 }
