@@ -234,5 +234,14 @@ namespace Testing.Shared.Generator.Tests
             var fixedOne = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":20,\"dt\":\"dt\"}}]}]}");
             Assert.That(GenerationPipeline.RepeatsFailedExpected(fixedOne, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out _, out _), Is.False);
         }
+        [Test]
+        public void repair_피드백에_실패한_case_가_쓴_멤버의_카탈로그_설명을_붙인다()
+        {
+            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},"
+                + "{\"op\":\"call\",\"target\":\"ingredientItem\",\"method\":\"AddProgress\",\"args\":[0.5]},{\"op\":\"expect\",\"actual\":{\"target\":\"ingredientItem\",\"member\":\"Nope\"}}]}");
+            var hint = GenerationPipeline.NotesHint(prev, Fx.Catalog);
+            Assert.That(hint, Does.Contain("IngredientItem.AddProgress: "));
+            Assert.That(hint, Does.Not.Contain("Nope"));
+        }
     }
 }

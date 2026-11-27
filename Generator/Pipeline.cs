@@ -267,6 +267,33 @@ namespace Testing.Shared.Generator
             return null;
         }
 
+        /// <summary>실패한 case 가 부르고 읽은 멤버의 카탈로그 설명과 사전 상태. 실행 실패의 원인(재료가 없으면 0 등)이 대개 여기 적혀 있다.</summary>
+        public static string NotesHint(Dictionary<string, object> prev, ApiCatalog catalog)
+        {
+            if (prev == null || catalog == null || !(prev.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
+            var types = new Dictionary<string, string>();
+            var lines = new List<string>();
+            foreach (var x in steps.OfType<Dictionary<string, object>>())
+            {
+                var op = x.TryGetValue("op", out var o) ? o as string : null;
+                if (op == "create" && x.TryGetValue("as", out var a) && a is string an && x.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                string target = null, name = null;
+                if (op == "call" || op == "invokePrivate") { target = x.TryGetValue("target", out var tg) ? tg as string : null; name = x.TryGetValue("method", out var mv) ? mv as string : null; }
+                else if ((op == "expect" || op == "assume") && x.TryGetValue("actual", out var ac) && ac is Dictionary<string, object> ad)
+                { target = ad.TryGetValue("target", out var tg) ? tg as string : null; name = ad.TryGetValue("member", out var mv) ? mv as string : null; }
+                if (target == null || name == null || !types.TryGetValue(target, out var cls)) continue;
+                var m = catalog.FindMember(cls, name);
+                if (m == null) continue;
+                var parts = new List<string>();
+                if (!string.IsNullOrEmpty(m.Note)) parts.Add(m.Note);
+                parts.AddRange(m.NeedsState.Select(n => "사전 상태: " + n.Describe + " (" + string.Join(" 또는 ", n.Via.Select(v => v.Label)) + ")"));
+                if (parts.Count == 0) continue;
+                var line = "- " + cls + "." + name + ": " + string.Join(" / ", parts);
+                if (!lines.Contains(line)) lines.Add(line);
+            }
+            return lines.Count == 0 ? "" : "실패한 case 가 쓴 멤버의 카탈로그 설명(실패 원인은 대개 여기 있다):\n" + string.Join("\n", lines) + "\n";
+        }
+
         /// <summary>
         /// 실패한 case 가 '시작값 - dt' 를 기대했을 때, 실패 메시지의 Expected 와 But was 로 실제 동작을 풀어 알려 준다.
         /// dt = 시작값 - Expected. But was 가 시작값이나 0 이면 고정, But was + dt 가 정수에 가까우면 그 값으로 다시 채워진 뒤 줄어든 것이다.
@@ -427,7 +454,7 @@ namespace Testing.Shared.Generator
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
                          + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n"
-                         + DtHint(prev, message);
+                         + DtHint(prev, message) + NotesHint(prev, catalog);
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null)
                 {
