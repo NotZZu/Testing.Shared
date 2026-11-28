@@ -598,6 +598,9 @@ namespace Testing.Shared.Generator
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
                         if ((t == "bool") != (mt == "bool")) return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
                         if (catalog.Has(t) && catalog.Has(mt) && !catalog.IsKindOf(mt, t)) return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
+                        // 클래스 자리에 컬렉션이나 값 형식 멤버를 넘기면 컴파일되지 않는다
+                        if (catalog.Has(t) && !catalog.Has(mt) && mt != t && (mt.Contains("<") || mt.Contains("[") || memberNumeric || mt == "bool" || mt == "string" || mt == "Vector3"))
+                            return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다. " + t + " 가 필요하다";
                         return null;
                     }
                     if (numeric || t == "bool" || t == "string" || t == "Vector3")
@@ -605,6 +608,9 @@ namespace Testing.Shared.Generator
                         if (vars.TryGetValue(value.RefName, out var rv) && rv.Kind == "object") return "객체 변수를 넣을 수 없다";
                         return null;
                     }
+                    if (value.RefMember == null && vars.TryGetValue(value.RefName, out var rv2) && rv2.Kind == "result" && rv2.ClassName != null
+                        && catalog.Has(t) && !catalog.IsKindOf(rv2.ClassName, t))
+                        return value.RefName + " 는 " + rv2.ClassName + " 를 돌려받은 결과라 " + t + " 자리에 넣을 수 없다";
                     if (value.RefMember == null && vars.TryGetValue(value.RefName, out var ov) && ov.Kind == "object" && ov.ClassName != null
                         && catalog.Has(t) && !catalog.IsKindOf(ov.ClassName, t))
                         return ov.ClassName + " 객체는 " + t + " 가 아니다";
@@ -700,6 +706,7 @@ namespace Testing.Shared.Generator
             ParseArgs(obj, path, vars, catalog, step, result, c);
             DefineResult(obj, step, vars, path, result, c);
             if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
+            if (className != null && step.Method != null) SetResultClass(catalog.FindMember(className, step.Method), step, vars, catalog);
             return step;
         }
 
@@ -748,6 +755,7 @@ namespace Testing.Shared.Generator
             ParseArgs(obj, path, vars, catalog, step, result, c);
             DefineResult(obj, step, vars, path, result, c);
             if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
+            if (className != null && step.Method != null) SetResultClass(catalog.FindMember(className, step.Method), step, vars, catalog);
             return step;
         }
 
@@ -872,6 +880,16 @@ namespace Testing.Shared.Generator
                 var v = ParseValue(args[i], path + ".args[" + i + "]", vars, catalog, result);
                 if (v != null) step.Args.Add(v);
             }
+        }
+
+        /// <summary>호출 결과 변수에 반환 형식(카탈로그 클래스일 때)을 기록한다. 그 변수를 인자로 넘길 때 형식을 검사하는 데 쓴다.</summary>
+        private static void SetResultClass(CatalogMember m, PlanStep step, Dictionary<string, Var> vars, ApiCatalog catalog)
+        {
+            if (m == null || step.As == null || string.IsNullOrEmpty(m.Signature) || !vars.TryGetValue(step.As, out var v) || v.Kind != "result") return;
+            var open = m.Signature.IndexOf('(');
+            if (open < 0) return;
+            var rt = m.Signature.Substring(0, open).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(w => !Modifiers.Contains(w)).Reverse().Skip(1).FirstOrDefault();
+            if (rt != null && catalog.Has(rt)) v.ClassName = rt;
         }
 
         private static void DefineResult(Dictionary<string, object> obj, PlanStep step, Dictionary<string, Var> vars,
