@@ -223,5 +223,14 @@ namespace Testing.Shared.Generator.Tests
             var hint = GenerationPipeline.RatioHint(prev, "Expected: 1 But was: 0.75999999f", Fx.Catalog);
             Assert.That(hint, Does.Contain("1.9 / 2.5"));
         }
+        [Test]
+        public void 실행에서_틀린_기대값을_다시_쓰면_알리고_준비_확인_실패는_제외한다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"approx\",\"expected\":0.45}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedValue(w, "Expected: 0.449999988f +/- 0.001 But was: 0.202499986f", out var e), Is.True);
+            Assert.That(e, Is.EqualTo("0.449999988"));
+            Assert.That(GenerationPipeline.RepeatsFailedValue(w, "준비 단계 확인 실패: x Expected: 0.45 But was: 0.2", out _), Is.False);
+            Assert.That(GenerationPipeline.RepeatsFailedValue(w, "Expected: 0.9 But was: 0.2", out _), Is.False);
+        }
     }
 }

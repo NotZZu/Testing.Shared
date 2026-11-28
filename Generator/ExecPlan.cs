@@ -827,6 +827,18 @@ namespace Testing.Shared.Generator
                     result.Add(path + ".expectedMinus", "equal 또는 approx 에서만 쓸 수 있다");
             }
 
+            // 읽는 멤버의 형식과 기대값의 형식이 다르면 실행 중 항상 실패한다(예: bool 멤버에 숫자를 기대)
+            if (step.ActualTarget != null && step.ActualMember != null && vars.TryGetValue(step.ActualTarget, out var av) && av.ClassName != null)
+            {
+                var am = catalog.FindMember(av.ClassName, step.ActualMember);
+                var amt = am?.Signature?.Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => !Modifiers.Contains(w));
+                var numericExpected = hasMinus || (step.Expected != null && step.Expected.Kind == ValueKind.Number);
+                if (amt == "bool" && numericExpected)
+                    result.Add(path + ".expected", av.ClassName + "." + step.ActualMember + " 는 bool 이다. 숫자를 기대할 수 없다. is 를 true 또는 false 로 쓴다");
+                else if (amt != null && NumericTypes.Contains(amt) && step.Expected != null && step.Expected.Kind == ValueKind.Bool)
+                    result.Add(path + ".expected", av.ClassName + "." + step.ActualMember + " 는 " + amt + " 다. 참거짓을 기대할 수 없다");
+            }
+
             if (obj.TryGetValue("tolerance", out var tv))
             {
                 if (step.Is != "approx") result.Add(path + ".tolerance", "approx 에서만 쓸 수 있다");

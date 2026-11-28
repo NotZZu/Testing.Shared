@@ -242,6 +242,8 @@ namespace Testing.Shared.Generator
                     pre.AddRange(v.Issues);
                     if (options.SeamHints) CheckEntryPoint(wrapped, req, pre, catalog);
                     CheckAssumeFields(wrapped, catalog, pre);
+                    if (failedCase != null && RepeatsFailedValue(wrapped, initialFeedback, out var fx))
+                        pre.Add("cases[0].steps", "실행에서 이미 틀린 것으로 확인된 기대값 " + fx + " 을 다시 썼다. 해석과 카탈로그로 실제 동작을 다시 따져 기대값을 바꾼다");
                     return pre;
                 });
 
@@ -472,6 +474,34 @@ namespace Testing.Shared.Generator
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// 고친 case 의 기대값이 실행 실패 메시지의 Expected 값과 같은지. 값 비교 실패일 때만 보고, 준비 확인(assume) 실패는 제외한다.
+        /// v46 repair 에서 DROP-017, COOK-003 이 실패한 기대값을 그대로 다시 써서 같은 실패를 되풀이한 것을 막는다.
+        /// </summary>
+        public static bool RepeatsFailedValue(Dictionary<string, object> wrapped, string message, out string expectedText)
+        {
+            expectedText = null;
+            if (string.IsNullOrEmpty(message) || message.Contains("준비 단계 확인 실패")) return false;
+            var me = System.Text.RegularExpressions.Regex.Match(message, @"Expected:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|True|False)f?");
+            var mb = System.Text.RegularExpressions.Regex.Match(message, @"But was:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|True|False)f?");
+            if (!me.Success || !mb.Success || me.Groups[1].Value == mb.Groups[1].Value) return false;
+            expectedText = me.Groups[1].Value;
+            var isBool = expectedText == "True" || expectedText == "False";
+            double.TryParse(expectedText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ev);
+            if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases)) return false;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                foreach (var x in steps.OfType<Dictionary<string, object>>())
+                {
+                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect" || !x.TryGetValue("expected", out var v)) continue;
+                    if (isBool && v is bool b && b == (expectedText == "True")) return true;
+                    if (!isBool && v is double d && Math.Abs(d - ev) < 1e-3) return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>진입점 메서드마다 그 메서드를 부르는 단계의 모양. 공개 여부와 static 에 맞춰 call 이나 invokePrivate 를 고른다.</summary>
