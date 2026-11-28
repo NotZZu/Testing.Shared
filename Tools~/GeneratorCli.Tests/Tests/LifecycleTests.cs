@@ -83,8 +83,17 @@ namespace Testing.Shared.Generator.Tests
         [Test]
         public void 수명주기를_밝히지_않은_클래스에는_awake_를_막지_않는다()
         {
-            var r = Validate(Plan(@"{ ""op"": ""create"", ""as"": ""s"", ""type"": ""Sensor"" }", @"{ ""op"": ""awake"", ""target"": ""s"" }", CreateLamp, CallTurnOn, ExpectBrightness), out _);
+            var r = Validate(Plan(@"{ ""op"": ""create"", ""as"": ""s"", ""type"": ""Sensor"" }", @"{ ""op"": ""awake"", ""target"": ""s"" }", CreateLamp, @"{ ""op"": ""awake"", ""target"": ""lamp"" }", CallTurnOn, ExpectBrightness), out _);
             Assert.That(r.IsValid, Is.True, r.ToFeedback());
+        }
+
+        [Test]
+        public void Awake_를_밝힌_컴포넌트는_메서드를_부르기_전에_awake_가_필요하다()
+        {
+            var r = Validate(Plan(CreateLamp, CallTurnOn, ExpectBrightness), out _);
+            Assert.That(r.ToFeedback(), Does.Contain("Lamp 는 Awake 에서 내부 참조를 채운다"));
+            var ok = Validate(Plan(CreateLamp, @"{ ""op"": ""awake"", ""target"": ""lamp"" }", CallTurnOn, ExpectBrightness), out _);
+            Assert.That(ok.ToFeedback(), Does.Not.Contain("내부 참조"));
         }
 
         [Test]
@@ -98,7 +107,7 @@ namespace Testing.Shared.Generator.Tests
         [Test]
         public void assume_는_근거_인용_없이_쓰고_Assume_That_코드가_된다()
         {
-            var json = Plan(CreateLamp, CallTurnOn,
+            var json = Plan(CreateLamp, @"{ ""op"": ""awake"", ""target"": ""lamp"" }", CallTurnOn,
                 @"{ ""op"": ""assume"", ""actual"": { ""target"": ""ok"" }, ""is"": ""true"", ""why"": ""켜기에 성공해야 한다"" }",
                 ExpectBrightness);
             var r = Validate(json, out var plan);

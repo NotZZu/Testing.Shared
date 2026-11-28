@@ -519,6 +519,8 @@ namespace Testing.Shared.Generator
             if (lifecycle != null && !lifecycle.Contains("Awake") && !lifecycle.Contains("OnEnable"))
                 result.Add(path + ".target", v.ClassName + " 는 카탈로그에 Awake/OnEnable 이 없다. awake 단계가 필요 없다");
 
+            v.CalledMethods.Add("Awake");
+
             // needs: awake 전에 같은 오브젝트에 있어야 하는 형식. 없으면 게임 코드가 오류 로그를 남기거나 예외를 던진다.
             var needs = catalog.NeedsOf(v.ClassName);
             if (needs.Count > 0)
@@ -704,6 +706,7 @@ namespace Testing.Shared.Generator
                     result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");
 
                 if (m != null && m.MemberKind == "method") CheckNeedsSet(m, targetVar, step.Target, path, result);
+                if (m != null && m.MemberKind == "method" && !step.Static) CheckAwoken(catalog, targetVar, step.Target, step.Method, path, result);
                 if (targetVar != null) targetVar.CalledMethods.Add(step.Method);
             }
 
@@ -712,6 +715,18 @@ namespace Testing.Shared.Generator
             if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
             if (className != null && step.Method != null) SetResultClass(catalog.FindMember(className, step.Method), step, vars, catalog);
             return step;
+        }
+
+        /// <summary>
+        /// 카탈로그가 Awake 를 밝힌 컴포넌트(lifecycle 에 Awake)는 Awake 에서 내부 참조를 채운다. awake 없이 메서드를 부르면
+        /// 그 참조가 null 이라 게임 코드에서 NullReferenceException 이 난다(v51 INT-007: PlayerInteraction._hands).
+        /// </summary>
+        private static void CheckAwoken(ApiCatalog catalog, Var target, string targetName, string method, string path, ValidationResult result)
+        {
+            if (target == null || target.ClassName == null) return;
+            var lifecycle = catalog.LifecycleOf(target.ClassName);
+            if (lifecycle == null || !lifecycle.Contains("Awake") || target.CalledMethods.Contains("Awake")) return;
+            result.Add(path + ".method", target.ClassName + " 는 Awake 에서 내부 참조를 채운다. " + method + " 를 부르기 전에 {\"op\":\"awake\",\"target\":\"" + targetName + "\"} 를 둔다");
         }
 
         private static PlanStep ValidateInvokePrivate(Dictionary<string, object> obj, string path, ApiCatalog catalog,
@@ -748,6 +763,7 @@ namespace Testing.Shared.Generator
                 else
                 {
                     CheckNeedsSet(m, targetVar, step.Target, path, result);
+                    if (!step.Static && step.Method != "Awake") CheckAwoken(catalog, targetVar, step.Target, step.Method, path, result);
                     if (targetVar != null) targetVar.CalledMethods.Add(step.Method);
                     if (m.IsPublic) result.Add(path + ".method", step.Method + " 는 공개 메서드다. call 을 쓴다");
                     if (m.IsStatic != step.Static) result.Add(path + ".method", step.Method + " 는 " + (m.IsStatic ? "static" : "인스턴스") + " 메서드다");

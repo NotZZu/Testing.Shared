@@ -440,7 +440,7 @@ namespace Testing.Shared.Generator
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
                          + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n"
-                         + DtHint(prev, message) + RatioHint(prev, message, catalog);
+                         + DtHint(prev, message) + RatioHint(prev, message, catalog) + PassingSibling(oldCases, failures);
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null)
                 {
@@ -453,6 +453,16 @@ namespace Testing.Shared.Generator
             }
             MergeCases(req, catalog, corpus2.ToString(), design, wrappedList, result);
             return result;
+        }
+
+        /// <summary>
+        /// 같은 요구사항에서 실행에 통과한 case 하나(실패 목록에 없는 것). 준비 방법(데이터 필드, 올려놓기)을 참고하게 한다.
+        /// v49~v52 에서 COOK-003 의 실패 TC 가 같은 요구사항의 통과 TC 에 있는 손질 가능 설정을 끝내 넣지 못했다.
+        /// </summary>
+        public static string PassingSibling(List<Dictionary<string, object>> oldCases, IDictionary<int, string> failures)
+        {
+            var ok = oldCases.FirstOrDefault(c => c.TryGetValue("designIndex", out var di) && di is double d && !failures.ContainsKey((int)d));
+            return ok == null ? "" : "같은 요구사항에서 실행에 통과한 case(준비 방법 참고, 기대값은 이 TC 에 맞춘다): " + Json.ReSerialize(ok) + "\n";
         }
 
         /// <summary>
