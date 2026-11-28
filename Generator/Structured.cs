@@ -463,6 +463,17 @@ namespace Testing.Shared.Generator
                 {
                     var op = step.TryGetValue("op", out var o) ? o as string : null;
                     if (op == "create" && step.TryGetValue("as", out var a) && a is string an && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                    // 열거형 멤버를 문자열과 비교하면 늘 다르다(v54 COOK-003: State 를 "Chopped" 와 비교). 값 이름이면 열거형 값으로 바꾼다.
+                    if ((op == "expect" || op == "assume") && step.TryGetValue("expected", out var ev) && ev is string es
+                        && step.TryGetValue("actual", out var acv) && acv is Dictionary<string, object> ac
+                        && ac.TryGetValue("target", out var atg) && atg is string ats && types.TryGetValue(ats, out var acls)
+                        && ac.TryGetValue("member", out var amv) && amv is string ams)
+                    {
+                        var am = catalog.FindMember(acls, ams);
+                        var at = am?.Signature?.Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                        var evs = at != null ? catalog.EnumValues(at) : null;
+                        if (evs != null && evs.Contains(es)) step["expected"] = new Dictionary<string, object> { { "enum", at }, { "name", es } };
+                    }
                     if ((op != "call" && op != "invokePrivate") || !(step.TryGetValue("args", out var av) && av is List<object> args)) continue;
 
                     string cls = null;

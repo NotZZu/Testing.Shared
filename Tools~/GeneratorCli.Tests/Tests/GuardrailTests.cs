@@ -79,6 +79,16 @@ namespace Testing.Shared.Generator.Tests
         }
 
         [Test]
+        public void 열거형_멤버와_문자열을_비교하는_기대값은_열거형_값으로_바꾼다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse(Plan(@"{ ""op"": ""create"", ""as"": ""p"", ""type"": ""Preset"" }",
+                @"{ ""op"": ""expect"", ""actual"": { ""target"": ""p"", ""member"": ""Mode"" }, ""is"": ""equal"", ""expected"": ""Dim"" }"));
+            ResponseNormalizer.FixEnumStrings(w, Catalog());
+            var step = (Dictionary<string, object>)((List<object>)((Dictionary<string, object>)((List<object>)w["cases"])[0])["steps"])[1];
+            Assert.That(Json.ReSerialize(step["expected"]), Does.Contain("\"enum\":\"Mode\"").And.Contain("\"name\":\"Dim\""));
+        }
+
+        [Test]
         public void 카탈로그에_있는_열거형_값은_통과한다()
         {
             var r = Validate(Plan(EnumPreset("Dim"), CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));
