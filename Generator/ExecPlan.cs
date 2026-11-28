@@ -609,6 +609,11 @@ namespace Testing.Shared.Generator
                         && catalog.Has(t) && !catalog.IsKindOf(ov.ClassName, t))
                         return ov.ClassName + " 객체는 " + t + " 가 아니다";
                     return null;
+                case ValueKind.Enum:
+                    // 열거형 값은 같은 열거형 자리에만 넣는다(클래스, 숫자, 문자열 자리에 넣으면 실행 중 형 변환 오류)
+                    if (t == value.EnumType || t.EndsWith("." + value.EnumType, StringComparison.Ordinal)) return null;
+                    if (numeric || t == "bool" || t == "string" || t == "Vector3" || catalog.Has(t)) return value.EnumType + " 열거형 값을 넣을 수 없다";
+                    return null;
                 default: return null;
             }
         }
