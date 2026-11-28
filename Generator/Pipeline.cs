@@ -520,7 +520,10 @@ namespace Testing.Shared.Generator
                 if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
                 foreach (var x in steps.OfType<Dictionary<string, object>>())
                 {
-                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect" || !x.TryGetValue("expected", out var v)) continue;
+                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect") continue;
+                    // 참거짓 기대는 is 로 쓴다({"is":"true"}). v51 INT-007 에서 틀린 is:true 를 되풀이한 것을 놓쳤다
+                    if (isBool && x.TryGetValue("is", out var iv) && iv is string ivs && ivs == (expectedText == "True" ? "true" : "false")) return true;
+                    if (!x.TryGetValue("expected", out var v)) continue;
                     if (isBool && v is bool b && b == (expectedText == "True")) return true;
                     if (!isBool && v is double d && Math.Abs(d - ev) < 1e-3) return true;
                     if (!isBool && v is Dictionary<string, object> vo && vo.TryGetValue("expr", out var ex) && ex is string exs
@@ -549,16 +552,21 @@ namespace Testing.Shared.Generator
         {
             if (wrapped == null || failedCase == null) return false;
             if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases && cases.Count > 0 && cases[0] is Dictionary<string, object> c0)) return false;
-            var a = SetupKey(c0); var b = SetupKey(failedCase);
-            return a != null && a == b;
+            // 순서만 바꾸거나 단계를 빼기만 한 것도 같은 준비로 본다(v51 에서 호출 하나를 assume 뒤로 옮겨 비켜 갔다).
+            // 새 준비에 실패한 준비에 없던 단계가 하나라도 있어야 바뀐 것이다.
+            var a = SetupSteps(c0); var b = SetupSteps(failedCase);
+            if (a == null || b == null) return false;
+            var pool = b.ToList();
+            foreach (var x in a) { if (!pool.Remove(x)) return false; }
+            return true;
         }
 
-        private static string SetupKey(Dictionary<string, object> c)
+        private static List<string> SetupSteps(Dictionary<string, object> c)
         {
             if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return null;
             var idx = steps.FindIndex(x => x is Dictionary<string, object> d && d.TryGetValue("op", out var o) && o as string == "assume");
             if (idx < 0) return null;
-            return StepsKey(new Dictionary<string, object> { ["steps"] = steps.Take(idx).ToList() });
+            return steps.Take(idx).Select(x => StepsKey(new Dictionary<string, object> { ["steps"] = new List<object> { x } })).ToList();
         }
 
         private static readonly string[] IgnoredStepKeys = { "evidence", "why", "note" };

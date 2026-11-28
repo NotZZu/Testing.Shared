@@ -247,6 +247,15 @@ namespace Testing.Shared.Generator.Tests
             var newSetup = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"b\",\"type\":\"B\"},{\"op\":\"call\",\"target\":\"a\",\"method\":\"TryM\",\"as\":\"r\"},{\"op\":\"assume\",\"is\":\"true\"}]}]}");
             Assert.That(GenerationPipeline.SameSetup(sameSetup, prev), Is.True);
             Assert.That(GenerationPipeline.SameSetup(newSetup, prev), Is.False);
+            var reordered = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"call\",\"target\":\"a\",\"method\":\"TryM\",\"as\":\"r\"},{\"op\":\"assume\",\"is\":\"true\"},{\"op\":\"call\",\"target\":\"a\",\"method\":\"Other\"}]}]}");
+            Assert.That(GenerationPipeline.SameSetup(reordered, prev), Is.True);
+        }
+        [Test]
+        public void 틀린_참거짓_기대를_is_로_다시_써도_알린다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"actual\":{\"target\":\"h\",\"member\":\"IsEmpty\"},\"is\":\"true\"}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedValue(w, "근거: x Expected: True But was: False", out _), Is.True);
+            Assert.That(GenerationPipeline.RepeatsFailedValue(w, "근거: x Expected: False But was: True", out _), Is.False);
         }
         [Test]
         public void 틀린_기대값을_식으로_다시_써도_알린다()
