@@ -219,7 +219,12 @@ namespace Testing.Shared.Generator
             string constraint;
             switch (s.Is)
             {
-                case "equal": constraint = "Is.EqualTo(" + expected + ")"; break;
+                // 소수 기대값은 float 반올림(0.2025f 와 0.202499986f)으로 엇갈리므로 기본 허용 오차를 붙인다
+                case "equal":
+                    constraint = "Is.EqualTo(" + expected + ")"
+                        + (s.Expected != null && s.Expected.Kind == ValueKind.Number && Math.Abs(s.Expected.Number - Math.Round(s.Expected.Number)) > 1e-9
+                            ? ".Within(" + Number(DefaultTolerance) + ")" : "");
+                    break;
                 case "notEqual": constraint = "Is.Not.EqualTo(" + expected + ")"; break;
                 case "approx": constraint = "Is.EqualTo(" + expected + ").Within(" + Number(s.Tolerance ?? DefaultTolerance) + ")"; break;
                 case "greater": constraint = "Is.GreaterThan(" + expected + ")"; break;

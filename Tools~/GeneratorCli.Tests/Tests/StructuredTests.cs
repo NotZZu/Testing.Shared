@@ -240,6 +240,15 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(hint, Does.Contain("0.45 * 0.45"));
         }
         [Test]
+        public void 준비_확인_앞의_단계가_실패한_case_와_같으면_같다고_본다()
+        {
+            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"call\",\"target\":\"a\",\"method\":\"TryM\",\"as\":\"r\"},{\"op\":\"assume\",\"is\":\"true\"},{\"op\":\"expect\",\"is\":\"equal\",\"expected\":1}]}");
+            var sameSetup = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"call\",\"target\":\"a\",\"method\":\"TryM\",\"as\":\"r\"},{\"op\":\"assume\",\"is\":\"true\"},{\"op\":\"expect\",\"is\":\"equal\",\"expected\":0.9}]}]}");
+            var newSetup = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"b\",\"type\":\"B\"},{\"op\":\"call\",\"target\":\"a\",\"method\":\"TryM\",\"as\":\"r\"},{\"op\":\"assume\",\"is\":\"true\"}]}]}");
+            Assert.That(GenerationPipeline.SameSetup(sameSetup, prev), Is.True);
+            Assert.That(GenerationPipeline.SameSetup(newSetup, prev), Is.False);
+        }
+        [Test]
         public void 틀린_기대값을_식으로_다시_써도_알린다()
         {
             var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"approx\",\"expected\":{\"expr\":\"1.5 / 1.5 * 0.5\"}}]}]}");

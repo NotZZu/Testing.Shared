@@ -244,6 +244,8 @@ namespace Testing.Shared.Generator
                     CheckAssumeFields(wrapped, catalog, pre);
                     if (failedCase != null && RepeatsFailedValue(wrapped, initialFeedback, out var fx))
                         pre.Add("cases[0].steps", "실행에서 이미 틀린 것으로 확인된 기대값 " + fx + " 을 다시 썼다. 해석과 카탈로그로 실제 동작을 다시 따져 기대값을 바꾼다");
+                    else if (failedCase != null && initialFeedback != null && initialFeedback.Contains("준비 단계 확인 실패") && SameSetup(wrapped, failedCase))
+                        pre.Add("cases[0].steps", "실행에서 준비 단계 확인(assume)이 실패했는데 assume 앞의 단계가 실패한 case 와 똑같다. assume 앞의 만들기(create, fields), 필드, 호출 단계를 바꿔 그 조건이 참이 되게 한다");
                     else if (failedCase != null && SameSteps(wrapped, failedCase))
                         pre.Add("cases[0].steps", "실행에서 실패한 case 와 단계가 똑같다. 실패 메시지가 가리키는 단계(준비, 호출, 검증 중 하나)를 바꾼다");
                     return pre;
@@ -537,6 +539,26 @@ namespace Testing.Shared.Generator
             if (wrapped == null || failedCase == null) return false;
             if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases && cases.Count > 0 && cases[0] is Dictionary<string, object> c0)) return false;
             return StepsKey(c0) != null && StepsKey(c0) == StepsKey(failedCase);
+        }
+
+        /// <summary>
+        /// 첫 assume 앞의 단계(시험 준비)가 실패한 case 와 같은지. v49 repair 에서 COOK-003 이 준비 확인 실패 뒤
+        /// 기대값만 바꾸고 준비(손질 가능 설정)는 그대로 둔 것을 막는다.
+        /// </summary>
+        public static bool SameSetup(Dictionary<string, object> wrapped, Dictionary<string, object> failedCase)
+        {
+            if (wrapped == null || failedCase == null) return false;
+            if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases && cases.Count > 0 && cases[0] is Dictionary<string, object> c0)) return false;
+            var a = SetupKey(c0); var b = SetupKey(failedCase);
+            return a != null && a == b;
+        }
+
+        private static string SetupKey(Dictionary<string, object> c)
+        {
+            if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return null;
+            var idx = steps.FindIndex(x => x is Dictionary<string, object> d && d.TryGetValue("op", out var o) && o as string == "assume");
+            if (idx < 0) return null;
+            return StepsKey(new Dictionary<string, object> { ["steps"] = steps.Take(idx).ToList() });
         }
 
         private static readonly string[] IgnoredStepKeys = { "evidence", "why", "note" };
