@@ -89,6 +89,15 @@ namespace Testing.Shared.Generator.Tests
         }
 
         [Test]
+        public void 숫자_멤버에_문자열_기대값은_거부한다()
+        {
+            var r = Validate(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Spin"", ""args"": [] }",
+                @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""equal"", ""expected"": ""{expr: 1 / 2}"", ""evidence"": """ + Quote + @""" }"));
+            Assert.That(r.ToFeedback(), Does.Contain("문자열을 기대할 수 없다"));
+        }
+
+        [Test]
         public void 카탈로그에_있는_열거형_값은_통과한다()
         {
             var r = Validate(Plan(EnumPreset("Dim"), CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue));

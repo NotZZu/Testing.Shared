@@ -857,6 +857,9 @@ namespace Testing.Shared.Generator
                     result.Add(path + ".expected", av.ClassName + "." + step.ActualMember + " 는 bool 이다. 숫자를 기대할 수 없다. is 를 true 또는 false 로 쓴다");
                 else if (amt != null && NumericTypes.Contains(amt) && step.Expected != null && step.Expected.Kind == ValueKind.Bool)
                     result.Add(path + ".expected", av.ClassName + "." + step.ActualMember + " 는 " + amt + " 다. 참거짓을 기대할 수 없다");
+                // 숫자 멤버에 문자열 기대값은 늘 다르다(v55 COOK-003: "{expr: 0.9 / 1.7}" 를 문자열로 씀)
+                else if (amt != null && NumericTypes.Contains(amt) && step.Expected != null && step.Expected.Kind == ValueKind.String)
+                    result.Add(path + ".expected", av.ClassName + "." + step.ActualMember + " 는 " + amt + " 다. 문자열을 기대할 수 없다. 숫자나 {\"expr\": \"식\"} 객체로 쓴다");
             }
 
             if (obj.TryGetValue("tolerance", out var tv))
