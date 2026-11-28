@@ -75,6 +75,12 @@ namespace Testing.Shared.Generator
         /// <summary>TC 단위 2단계에서 case 앞에 reasoning(준비 순서와 확인할 값을 먼저 적는 칸)을 쓰게 한다.</summary>
         public bool Reasoning;
 
+        /// <summary>
+        /// 재시도 온도. 온도 0 에서는 피드백을 받아도 직전과 똑같은 응답이 나올 수 있어(v45 측정: 재시도 11회 중 2회),
+        /// 지정하면 n 번째 재시도에 min(RetryTemperature × n, 1.0) 을 쓴다(v41~v44 측정: 256회 중 0회). null 이면 프로필 값을 그대로 쓴다.
+        /// </summary>
+        public double? RetryTemperature;
+
         /// <summary>TC 단위 2단계 프롬프트에 요구사항의 시험 진입점 분석(seams.json)을 넣는다.</summary>
         public bool SeamHints;
     }
@@ -86,6 +92,7 @@ namespace Testing.Shared.Generator
             IList<string> targetClasses, bool designOnly, PipelineOptions options)
         {
             var result = new RequirementResult { RequirementId = req.Id };
+            _retryTemperature = options.RetryTemperature;
             var evidence = options.EvidenceRefs ? EvidenceList.From(req.Stage1Corpus) : null;
             var schema1 = options.Structured ? Schemas.Stage1(req.Id, evidence) : null;
 
@@ -366,6 +373,7 @@ namespace Testing.Shared.Generator
             string designJson, string planJson, IDictionary<int, string> failures, PipelineOptions options)
         {
             var result = new RequirementResult { RequirementId = req.Id };
+            _retryTemperature = options.RetryTemperature;
             var dv = TcDesignValidator.Validate(Json.Parse(designJson), req.Id, req.Stage1Corpus, out var design);
             if (!dv.IsValid) { result.Design1.Feedbacks.Add(dv.ToFeedback()); return result; }
             result.Design1.Ok = true; result.Design1.Json = designJson; result.Design = design;
@@ -525,12 +533,17 @@ namespace Testing.Shared.Generator
             }
         }
 
+        [ThreadStatic] private static double? _retryTemperature;
+
         private static LlmResponse Call(ILlmClient client, PromptBuilder.Prompt prompt, string stage, string id, int attempt, StageReport report,
             string schema = null)
         {
+            double? temperature = null;
+            if (attempt > 0 && _retryTemperature.HasValue) temperature = Math.Min(_retryTemperature.Value * attempt, 1.0);
             var response = client.Complete(new LlmRequest
             {
                 System = prompt.System, User = prompt.User, Stage = stage, RequirementId = id, Attempt = attempt, JsonSchema = schema,
+                Temperature = temperature,
             });
 
             report.Attempts++;

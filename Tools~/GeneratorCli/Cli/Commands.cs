@@ -29,6 +29,7 @@ namespace Testing.Shared.Generator.Cli
         public bool PlanPerCase;            // 2단계를 TC 하나씩 호출
         public bool Reasoning;              // TC 단위 2단계에서 reasoning 칸을 먼저 쓰게 함
         public bool? Structured;            // 지정하면 프로필의 structured 값을 덮어씀
+        public double? RetryTemperature;    // 재시도마다 올리는 온도 폭
         public bool SeamHints;              // seams.json 의 시험 진입점 분석을 2단계에 넣음
     }
 
@@ -222,7 +223,7 @@ namespace Testing.Shared.Generator.Cli
 
             var ledger = new RunLedger { BudgetKrw = opt.BudgetKrw };
             var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs, PlanPerCase = opt.PlanPerCase, Reasoning = opt.Reasoning,
-                SeamHints = opt.SeamHints };
+                RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints };
             var batch = new BatchResult { Granularity = opt.Granularity };
             string stopped = null;
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -264,7 +265,7 @@ namespace Testing.Shared.Generator.Cli
             Directory.CreateDirectory(outDir);
             var ledger = new RunLedger();
             var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs,
-                PlanPerCase = true, Reasoning = opt.Reasoning, SeamHints = opt.SeamHints };
+                PlanPerCase = true, Reasoning = opt.Reasoning, RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints };
 
             var ok = 0;
             var remaining = new Dictionary<string, object>();
