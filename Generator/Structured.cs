@@ -61,52 +61,6 @@ namespace Testing.Shared.Generator
     }
 
     /// <summary>
-    /// 같은 실행에서 검증을 통과한 case 모음. 다음 TC 를 변환할 때 같은 클래스를 쓴 통과 예시를 프롬프트에 보여 준다.
-    /// 모델이 만든 것 중 검증기를 통과한 것만 담으므로 외부 정답을 넣는 것이 아니다.
-    /// </summary>
-    public sealed class ExampleBank
-    {
-        private sealed class Entry
-        {
-            public string RequirementId;
-            public int DesignIndex;
-            public HashSet<string> Types;
-            public string Json;
-        }
-
-        private readonly List<Entry> _entries = new List<Entry>();
-
-        public int Count => _entries.Count;
-
-        public void Add(string requirementId, int designIndex, Dictionary<string, object> caseObject)
-        {
-            var copy = (Dictionary<string, object>)Json.Parse(Json.ReSerialize(caseObject));
-            copy.Remove("designIndex");
-            var types = new HashSet<string>();
-            if (copy.TryGetValue("steps", out var st) && st is List<object> steps)
-                foreach (var step in steps.OfType<Dictionary<string, object>>())
-                {
-                    step.Remove("evidence");      // 근거는 코드가 채우므로 예시에서 뺀다
-                    if (step.TryGetValue("type", out var t) && t is string ts) types.Add(ts);
-                }
-            _entries.Add(new Entry { RequirementId = requirementId, DesignIndex = designIndex, Types = types, Json = Json.ReSerialize(copy) });
-        }
-
-        /// <summary>대상 클래스와 겹치는 클래스가 많은 예시부터 최대 max 개. 같은 요구사항의 같은 TC 는 빼고, 요구사항마다 하나만 고른다.</summary>
-        public List<string> Find(IEnumerable<string> classes, string requirementId, int designIndex, int max = 2)
-        {
-            var target = new HashSet<string>(classes);
-            return _entries
-                .Where(e => !(e.RequirementId == requirementId && e.DesignIndex == designIndex))
-                .Select(e => new { e, score = e.Types.Count(target.Contains) })
-                .Where(x => x.score > 0)
-                .OrderByDescending(x => x.score).ThenBy(x => x.e.Json.Length)
-                .GroupBy(x => x.e.RequirementId).Select(g => g.First())
-                .Take(max).Select(x => x.e.Json).ToList();
-        }
-    }
-
-    /// <summary>
     /// 모델 응답을 검증 전에 정리하는 단계. 의미가 바뀌지 않는 보정만 한다.
     /// 근거 번호를 문구로 바꾸고, 생략한 근거를 TC 설계의 근거로 채우고, 코드가 이미 아는 값(ID, TC 순서)을 넣는다.
     /// </summary>
@@ -294,60 +248,6 @@ namespace Testing.Shared.Generator
                 }
             }
         }
-
-        /// <summary>
-        /// 카탈로그의 needs(같은 오브젝트에 있어야 하는 형식)와 lifecycle(Awake)을 준비 단계에 채운다.
-        /// 필요한 형식을 구현한 클래스를 create 의 on 으로 바로 뒤에 붙이고(이미 따로 만든 것이 있으면 그 create 를 옮겨 붙인다),
-        /// Awake 가 있는 클래스인데 awake 단계가 없으면 짝 컴포넌트 뒤에 넣는다. 게임 코드의 Awake 가 GetComponent 로 짝을 찾기 때문이다.
-        /// </summary>
-        public static void EnsureLifecycle(object parsed, ApiCatalog catalog)
-        {
-            var root = parsed as Dictionary<string, object>;
-            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
-            foreach (var c in cases.OfType<Dictionary<string, object>>())
-            {
-                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
-                for (var i = 0; i < steps.Count; i++)
-                {
-                    var step = steps[i] as Dictionary<string, object>;
-                    if (step == null || Op(step) != "create" || !(step.TryGetValue("as", out var a) && a is string v) || !(step.TryGetValue("type", out var t) && t is string cls)) continue;
-                    var needs = catalog.NeedsOf(cls);
-                    var lifecycle = catalog.LifecycleOf(cls);
-                    var hasAwake = lifecycle != null && (lifecycle.Contains("Awake") || lifecycle.Contains("OnEnable"));
-                    if (needs.Count == 0 && !hasAwake) continue;
-                    var at = i + 1;
-                    foreach (var need in needs)
-                    {
-                        var on = steps.OfType<Dictionary<string, object>>().FirstOrDefault(x => Op(x) == "create" && Str(x, "on") == v
-                                     && (Str(x, "type") == need || (catalog.Get(Str(x, "type"))?.Implements.Contains(need) ?? false)));
-                        if (on != null) continue;
-                        var impl = catalog.Classes.FirstOrDefault(k => k.IsCreatable && (k.Name == need || k.Implements.Contains(need)))?.Name;
-                        if (impl == null) continue;
-                        var loose = steps.OfType<Dictionary<string, object>>().FirstOrDefault(x => Op(x) == "create" && Str(x, "type") == impl && Str(x, "on") == null);
-                        if (loose != null)
-                        {
-                            var j = steps.IndexOf(loose);
-                            steps.RemoveAt(j);
-                            if (j < at) at--;
-                            loose["on"] = v;
-                            steps.Insert(at++, loose);
-                        }
-                        else
-                        {
-                            var name = char.ToLowerInvariant(impl[0]) + impl.Substring(1);
-                            var text = Json.ReSerialize(steps);
-                            for (var n = 2; text.Contains("\"" + name + "\""); n++) name = char.ToLowerInvariant(impl[0]) + impl.Substring(1) + n;
-                            steps.Insert(at++, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", impl }, { "on", v } });
-                        }
-                    }
-                    if (hasAwake && !steps.OfType<Dictionary<string, object>>().Any(x => Op(x) == "awake" && Str(x, "target") == v))
-                        steps.Insert(at, new Dictionary<string, object> { { "op", "awake" }, { "target", v } });
-                }
-            }
-        }
-
-        private static string Op(Dictionary<string, object> x) => x.TryGetValue("op", out var o) ? o as string : null;
-        private static string Str(Dictionary<string, object> x, string k) => x.TryGetValue(k, out var o) ? o as string : null;
 
         /// <summary>
         /// 결과를 받지 않은 Try 메서드(bool 을 돌려주는 준비 호출, 예: TryPlace)는 결과를 받아 assume 으로 성공을 확인한다.

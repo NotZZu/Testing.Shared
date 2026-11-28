@@ -75,15 +75,6 @@ namespace Testing.Shared.Generator
         /// <summary>TC 단위 2단계에서 case 앞에 reasoning(준비 순서와 확인할 값을 먼저 적는 칸)을 쓰게 한다.</summary>
         public bool Reasoning;
 
-        /// <summary>
-        /// 재시도 온도. 온도 0 으로 고정하면 피드백을 줘도 같은 답이 되풀이되는 경우가 있어,
-        /// 지정하면 n 번째 재시도에 min(RetryTemperature × n, 1.0) 을 쓴다. null 이면 프로필 값을 그대로 쓴다.
-        /// </summary>
-        public double? RetryTemperature;
-
-        /// <summary>지정하면 TC 단위 2단계에서 같은 실행의 검증 통과 case 를 예시로 보여 주고, 통과한 case 를 여기에 모은다.</summary>
-        public ExampleBank Examples;
-
         /// <summary>TC 단위 2단계 프롬프트에 요구사항의 시험 진입점 분석(seams.json)을 넣는다.</summary>
         public bool SeamHints;
     }
@@ -95,7 +86,6 @@ namespace Testing.Shared.Generator
             IList<string> targetClasses, bool designOnly, PipelineOptions options)
         {
             var result = new RequirementResult { RequirementId = req.Id };
-            _retryTemperature = options.RetryTemperature;
             var evidence = options.EvidenceRefs ? EvidenceList.From(req.Stage1Corpus) : null;
             var schema1 = options.Structured ? Schemas.Stage1(req.Id, evidence) : null;
 
@@ -208,7 +198,6 @@ namespace Testing.Shared.Generator
             int i, string initialFeedback, Dictionary<string, object> failedCase = null)
         {
             var feedback = initialFeedback;
-            var failedExpects = failedCase != null ? ExpectSignature(failedCase) : null;
             for (var attempt = 0; attempt <= options.MaxRetries; attempt++)
             {
                 // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
@@ -217,8 +206,7 @@ namespace Testing.Shared.Generator
                 var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0, allowDt,
                     options.SeamHints ? req.SeamMethods : null, options.SeamHints && req.SeamClass == "A",
                     options.SeamHints ? StaticOnlyOwners(req, catalog) : null) : null;
-                var examples = options.Examples?.Find(classes, req.Id, i);
-                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, examples, options.SeamHints, options.SeamHints ? SeamShapes(req, catalog) : null);
+                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, options.SeamHints, options.SeamHints ? SeamShapes(req, catalog) : null);
                 var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, report, schema);
 
                 Dictionary<string, object> wrapped = null;
@@ -229,7 +217,6 @@ namespace Testing.Shared.Generator
                     wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
                     if (wrapped == null) return pre;
                     ResponseNormalizer.DeclareMissingObjects(wrapped, catalog, classes);
-                    ResponseNormalizer.EnsureLifecycle(wrapped, catalog);
                     ResponseNormalizer.EnsureInitCalls(wrapped, catalog, classes);
                     ResponseNormalizer.FixEnumStrings(wrapped, catalog);
                     ResponseNormalizer.FixVariableStrings(wrapped);
@@ -248,30 +235,10 @@ namespace Testing.Shared.Generator
                     pre.AddRange(v.Issues);
                     if (options.SeamHints) CheckEntryPoint(wrapped, req, pre, catalog);
                     CheckAssumeFields(wrapped, catalog, pre);
-                    // 준비 단계를 바꿨으면 실제 값도 바뀔 수 있으므로 But was 를 따르라고 하지 않고 계산하라고 한다.
-                    var newCase = wrapped.TryGetValue("cases", out var wc0) && wc0 is List<object> wcl0 ? wcl0.OfType<Dictionary<string, object>>().FirstOrDefault() : null;
-                    var setupChanged = failedCase != null && newCase != null && SetupSignature(newCase) != SetupSignature(failedCase);
-                    // 값 비교 실패(But was)일 때만 같은 확인을 거부한다. 예상하지 못한 로그 같은 실패는 확인이 맞을 수 있다.
-                    // 준비 확인(assume)에서 멈춘 실패는 expect 까지 가지 않았으므로 expect 에 대한 거부를 하지 않는다.
-                    var valueMismatch = initialFeedback != null && initialFeedback.Contains("But was") && !initialFeedback.Contains("준비 단계 확인 실패");
-                    var sameExpect = valueMismatch && failedExpects != null && newCase != null && ExpectSignature(newCase) == failedExpects;
-                    string fx = null, fw = null;
-                    var repeated = valueMismatch && failedCase != null && RepeatsFailedExpected(wrapped, initialFeedback, out fx, out fw);
-                    if ((sameExpect || repeated) && setupChanged)
-                        pre.Add("cases[0].steps", "준비를 바꿨지만 기대값은 실행에서 이미 틀린 값" + (fx != null ? " " + fx : "") + " 그대로다. 바뀐 준비에서 나올 값을 카탈로그 설명의 계산식과 기본값으로 계산해 {\"expr\": \"식\"} 으로 쓴다");
-                    else if (sameExpect)
-                        pre.Add("cases[0].steps", "실행에서 실패한 case 와 같은 확인(expect)을 다시 썼다. 실패 메시지의 실제 값(But was)이 코드의 실제 동작이다. 그 값에 맞게 기대값이나 확인 방법을 바꾼다");
-                    else if (repeated)
-                        pre.Add("cases[0].steps", "실패 메시지의 Expected 값 " + fx + " 을 다시 기대했다. 실행에서 실제로 나온 값은 But was 의 " + fw + " 이다. 그 값(또는 그 값을 만드는 식)을 기대한다");
                     return pre;
                 });
 
-                if (vr.IsValid)
-                {
-                    foreach (var c in ((List<object>)wrapped["cases"]).OfType<Dictionary<string, object>>())
-                        options.Examples?.Add(req.Id, i, c);
-                    return wrapped;
-                }
+                if (vr.IsValid) return wrapped;
 
                 feedback = (initialFeedback ?? "") + vr.ToFeedback();
                 report.Feedbacks.Add("TC " + i + ": " + vr.ToFeedback());
@@ -322,48 +289,6 @@ namespace Testing.Shared.Generator
             return "";
         }
 
-        /// <summary>실패한 case 가 부르고 읽은 멤버의 카탈로그 설명과 사전 상태. 실행 실패의 원인(재료가 없으면 0 등)이 대개 여기 적혀 있다.</summary>
-        public static string NotesHint(Dictionary<string, object> prev, ApiCatalog catalog)
-        {
-            if (prev == null || catalog == null || !(prev.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
-            var types = new Dictionary<string, string>();
-            var lines = new List<string>();
-            foreach (var x in steps.OfType<Dictionary<string, object>>())
-            {
-                var op = x.TryGetValue("op", out var o) ? o as string : null;
-                if (op == "create" && x.TryGetValue("as", out var a) && a is string an && x.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
-                string target = null, name = null;
-                if (op == "call" || op == "invokePrivate") { target = x.TryGetValue("target", out var tg) ? tg as string : null; name = x.TryGetValue("method", out var mv) ? mv as string : null; }
-                else if ((op == "expect" || op == "assume") && x.TryGetValue("actual", out var ac) && ac is Dictionary<string, object> ad)
-                { target = ad.TryGetValue("target", out var tg) ? tg as string : null; name = ad.TryGetValue("member", out var mv) ? mv as string : null; }
-                if (target == null || name == null || !types.TryGetValue(target, out var cls)) continue;
-                var m = catalog.FindMember(cls, name);
-                if (m == null) continue;
-                var parts = new List<string>();
-                if (!string.IsNullOrEmpty(m.Note)) parts.Add(m.Note);
-                parts.AddRange(m.NeedsState.Select(n => "사전 상태: " + n.Describe + " (" + string.Join(" 또는 ", n.Via.Select(v => v.Label)) + ")"));
-                if (parts.Count == 0) continue;
-                var line = "- " + cls + "." + name + ": " + string.Join(" / ", parts);
-                if (!lines.Contains(line)) lines.Add(line);
-            }
-            // 설명이 가리키는 다른 멤버(예: TryPlace 설명의 CanAccept, CanAccept 설명의 CanChop)의 설명도 한 단계 따라가 붙인다.
-            var mentioned = new List<string>();
-            foreach (var line in lines.ToList())
-                foreach (System.Text.RegularExpressions.Match w in System.Text.RegularExpressions.Regex.Matches(line.Substring(line.IndexOf(':') + 1), @"[A-Z][A-Za-z0-9]+"))
-                    foreach (var cls in types.Values.Distinct())
-                    {
-                        var m2 = catalog.FindMember(cls, w.Value);
-                        if (m2 == null) continue;
-                        var parts2 = new List<string>();
-                        if (!string.IsNullOrEmpty(m2.Note)) parts2.Add(m2.Note);
-                        if (parts2.Count == 0) continue;
-                        var l2 = "- " + cls + "." + w.Value + ": " + string.Join(" / ", parts2);
-                        if (!lines.Contains(l2) && !mentioned.Contains(l2)) mentioned.Add(l2);
-                    }
-            lines.AddRange(mentioned.Take(6));
-            return lines.Count == 0 ? "" : "실패한 case 가 쓴 멤버의 카탈로그 설명(실패 원인은 대개 여기 있다):\n" + string.Join("\n", lines) + "\n";
-        }
-
         /// <summary>
         /// 실패한 case 가 '시작값 - dt' 를 기대했을 때, 실패 메시지의 Expected 와 But was 로 실제 동작을 풀어 알려 준다.
         /// dt = 시작값 - Expected. But was 가 시작값이나 0 이면 고정, But was + dt 가 정수에 가까우면 그 값으로 다시 채워진 뒤 줄어든 것이다.
@@ -398,57 +323,6 @@ namespace Testing.Shared.Generator
                 return "해석: 실제 값 " + w.ToString(inv) + " 은 " + Math.Round(k).ToString(inv) + " - dt 다. 값이 " + Math.Round(k).ToString(inv)
                        + " 으로 다시 채워진 뒤 dt 만큼 줄었다. expectedMinus 의 value 를 " + Math.Round(k).ToString(inv) + " 으로 쓴다. 그 값이 카탈로그의 어떤 필드(최대값, 기본값)인지 찾아 시험 이름에 반영한다.\n";
             return "해석: 실패한 case 는 '" + start.ToString(inv) + " - dt' 를 기대했지만 실제 값은 " + w.ToString(inv) + " 이었다. 카탈로그 설명으로 이 값이 나오는 이유를 찾아 기대값을 고친다.\n";
-        }
-
-        /// <summary>
-        /// 고친 case 의 expect 기대값이 실행 실패 메시지의 Expected 값과 같은지(실패한 값을 숫자로 옮겨 적기만 한 경우).
-        /// </summary>
-        public static bool RepeatsFailedExpected(Dictionary<string, object> wrapped, string message, out string expectedText, out string butWasText)
-        {
-            expectedText = butWasText = null;
-            if (string.IsNullOrEmpty(message)) return false;
-            var me = System.Text.RegularExpressions.Regex.Match(message, @"Expected:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|True|False)f?");
-            var mb = System.Text.RegularExpressions.Regex.Match(message, @"But was:\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?|True|False)f?");
-            if (!me.Success || !mb.Success) return false;
-            expectedText = me.Groups[1].Value; butWasText = mb.Groups[1].Value;
-            if (expectedText == butWasText) return false;
-            var isBool = expectedText == "True" || expectedText == "False";
-            double.TryParse(expectedText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ev);
-            if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases)) return false;
-            foreach (var c in cases.OfType<Dictionary<string, object>>())
-            {
-                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
-                foreach (var x in steps.OfType<Dictionary<string, object>>())
-                {
-                    if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect") continue;
-                    // '시작값 - dt' 로 다시 쓴 같은 기대: 시작값 - Expected 가 한 프레임 dt(0~1) 범위면 같은 값이다.
-                    if (!isBool && x.TryGetValue("expectedMinus", out var emv) && emv is Dictionary<string, object> emd
-                        && emd.TryGetValue("value", out var sv2) && sv2 is double sd && sd - ev > 0 && sd - ev < 1) return true;
-                    if (!x.TryGetValue("expected", out var v)) continue;
-                    if (isBool && v is bool b && b == (expectedText == "True")) return true;
-                    if (!isBool && v is double d && Math.Abs(d - ev) < 1e-3) return true;
-                }
-            }
-            return false;
-        }
-
-        /// <summary>case 의 expect, assume 이 아닌 준비 단계를 이어 붙인 것. 준비를 바꿨는지 비교하는 데 쓴다.</summary>
-        private static string SetupSignature(Dictionary<string, object> c)
-        {
-            if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
-            return string.Join("|", steps.OfType<Dictionary<string, object>>()
-                .Where(x => { var op = x.TryGetValue("op", out var o) ? o as string : null; return op != "expect" && op != "assume"; })
-                .Select(x => Json.ReSerialize(x.Where(kv => kv.Key != "as").ToDictionary(kv => kv.Key, kv => kv.Value))));
-        }
-
-        /// <summary>case 의 expect 들을 근거를 뺀 글로 이어 붙인 것. 실행에서 실패한 case 와 같은 확인인지 비교하는 데 쓴다.</summary>
-        private static string ExpectSignature(Dictionary<string, object> c)
-        {
-            if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return "";
-            var parts = steps.OfType<Dictionary<string, object>>()
-                .Where(x => (x.TryGetValue("op", out var o) ? o as string : null) == "expect")
-                .Select(x => Json.ReSerialize(x.Where(kv => kv.Key != "evidence").ToDictionary(kv => kv.Key, kv => kv.Value)));
-            return string.Join("|", parts);
         }
 
         private static void MergeCases(RequirementInput req, ApiCatalog catalog, string corpus2, TcDesign design,
@@ -492,7 +366,6 @@ namespace Testing.Shared.Generator
             string designJson, string planJson, IDictionary<int, string> failures, PipelineOptions options)
         {
             var result = new RequirementResult { RequirementId = req.Id };
-            _retryTemperature = options.RetryTemperature;
             var dv = TcDesignValidator.Validate(Json.Parse(designJson), req.Id, req.Stage1Corpus, out var design);
             if (!dv.IsValid) { result.Design1.Feedbacks.Add(dv.ToFeedback()); return result; }
             result.Design1.Ok = true; result.Design1.Json = designJson; result.Design = design;
@@ -533,7 +406,7 @@ namespace Testing.Shared.Generator
                 var fb = "Unity EditMode 에서 실제로 실행한 결과 이 TC 의 case 가 실패했다.\n실패 메시지: " + message.Trim() + "\n"
                          + (prev != null ? "실패한 case: " + Json.ReSerialize(prev) + "\n" : "")
                          + "카탈로그 설명(초기값, 고정, Dispose 등)을 다시 읽고 원인을 고친 case 를 출력한다. 기대값은 코드가 실제로 내는 값이어야 한다.\n"
-                         + DtHint(prev, message) + RatioHint(prev, message, catalog) + NotesHint(prev, catalog);
+                         + DtHint(prev, message) + RatioHint(prev, message, catalog);
                 var w = ConvertCase(client, req, catalog, classes, catalogText, corpus2.ToString(), design, designJson, quotes, options, result.Plan2, i, fb, prev);
                 if (w == null)
                 {
@@ -652,17 +525,12 @@ namespace Testing.Shared.Generator
             }
         }
 
-        [ThreadStatic] private static double? _retryTemperature;
-
         private static LlmResponse Call(ILlmClient client, PromptBuilder.Prompt prompt, string stage, string id, int attempt, StageReport report,
             string schema = null)
         {
-            double? temperature = null;
-            if (attempt > 0 && _retryTemperature.HasValue) temperature = Math.Min(_retryTemperature.Value * attempt, 1.0);
             var response = client.Complete(new LlmRequest
             {
                 System = prompt.System, User = prompt.User, Stage = stage, RequirementId = id, Attempt = attempt, JsonSchema = schema,
-                Temperature = temperature,
             });
 
             report.Attempts++;

@@ -111,25 +111,6 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(s3, Does.Contain("\"reasoning\""));
         }
         [Test]
-        public void 통과_예시는_겹치는_클래스가_많은_것부터_요구사항마다_하나씩_고른다()
-        {
-            var bank = new ExampleBank();
-            Dictionary<string, object> C(params string[] types) => (Dictionary<string, object>)Json.Parse(
-                "{\"name\":\"Abc\",\"designIndex\":0,\"steps\":[" + string.Join(",", types.Select(t => "{\"op\":\"create\",\"type\":\"" + t + "\"}"))
-                + ",{\"op\":\"expect\",\"evidence\":\"근거\"}]}");
-            bank.Add("FR-A-001", 0, C("IngredientItem"));
-            bank.Add("FR-A-001", 1, C("IngredientItem", "IngredientDefinition"));
-            bank.Add("FR-B-001", 0, C("CuttingStation"));
-
-            var found = bank.Find(new[] { "IngredientItem", "IngredientDefinition" }, "FR-X-001", 0);
-            Assert.That(found.Count, Is.EqualTo(1));
-            Assert.That(found[0], Does.Contain("IngredientDefinition"));
-            Assert.That(found[0], Does.Not.Contain("evidence"));
-            Assert.That(found[0], Does.Not.Contain("designIndex"));
-
-            Assert.That(bank.Find(new[] { "IngredientItem" }, "FR-A-001", 1).Count, Is.EqualTo(1));   // 같은 요구사항의 다른 TC 는 쓴다
-        }
-        [Test]
         public void 앞에서_만든_객체_변수_이름을_문자열로_쓰면_ref_로_바꾼다()
         {
             var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"def\"},{\"op\":\"call\",\"args\":[\"def\",\"text\"]},{\"op\":\"call\",\"args\":[\"later\"]},{\"op\":\"create\",\"as\":\"later\"}]}]}");
@@ -204,16 +185,6 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(GenerationPipeline.DtHint(refill, "Expected: 3 But was: 4"), Does.Contain("이유를 찾아"));
         }
         [Test]
-        public void 실패_메시지의_Expected_값을_숫자로_다시_적으면_거부한다()
-        {
-            var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"approx\",\"expected\":-1.06688154}]}]}");
-            Assert.That(GenerationPipeline.RepeatsFailedExpected(w, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out var e, out var b), Is.True);
-            Assert.That(b, Is.EqualTo("19.9331188"));
-            var ok = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"equal\",\"expected\":false}]}]}");
-            Assert.That(GenerationPipeline.RepeatsFailedExpected(ok, "Expected: True But was: False", out _, out _), Is.False);
-            Assert.That(GenerationPipeline.RepeatsFailedExpected(ok, "Expected: False But was: True", out _, out _), Is.True);
-        }
-        [Test]
         public void 결과를_받지_않은_Try_준비_호출은_assume_으로_성공을_확인한다()
         {
             var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"cuttingStation\",\"type\":\"CuttingStation\"},"
@@ -229,29 +200,6 @@ namespace Testing.Shared.Generator.Tests
         {
             var lit = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"measureDt\",\"as\":\"dt\"},{\"op\":\"expect\",\"expected\":-1.06688154}]}");
             Assert.That(GenerationPipeline.DtHint(lit, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f"), Does.Contain("value 를 20 으로"));
-            var again = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":-1,\"dt\":\"dt\"}}]}]}");
-            Assert.That(GenerationPipeline.RepeatsFailedExpected(again, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out _, out _), Is.True);
-            var fixedOne = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"expectedMinus\":{\"value\":20,\"dt\":\"dt\"}}]}]}");
-            Assert.That(GenerationPipeline.RepeatsFailedExpected(fixedOne, "Expected: -1.06688154f +/- 0.001 But was: 19.9331188f", out _, out _), Is.False);
-        }
-        [Test]
-        public void repair_피드백에_실패한_case_가_쓴_멤버의_카탈로그_설명을_붙인다()
-        {
-            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},"
-                + "{\"op\":\"call\",\"target\":\"ingredientItem\",\"method\":\"AddProgress\",\"args\":[0.5]},{\"op\":\"expect\",\"actual\":{\"target\":\"ingredientItem\",\"member\":\"Nope\"}}]}");
-            var hint = GenerationPipeline.NotesHint(prev, Fx.Catalog);
-            Assert.That(hint, Does.Contain("IngredientItem.AddProgress: "));
-            Assert.That(hint, Does.Not.Contain("Nope"));
-        }
-        [Test]
-        public void repair_카탈로그_설명이_가리키는_다른_멤버의_설명도_붙인다()
-        {
-            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"create\",\"as\":\"cuttingStation\",\"type\":\"CuttingStation\"},"
-                + "{\"op\":\"create\",\"as\":\"ingredientItem\",\"type\":\"IngredientItem\"},"
-                + "{\"op\":\"call\",\"target\":\"cuttingStation\",\"method\":\"TryPlace\",\"args\":[{\"ref\":\"ingredientItem\"}]}]}");
-            var hint = GenerationPipeline.NotesHint(prev, Fx.Catalog);
-            Assert.That(hint, Does.Contain("CuttingStation.TryPlace: "));
-            Assert.That(hint, Does.Contain("CuttingStation.CanAccept: "));
         }
         [Test]
         public void assume_로_참이길_바라는_호출이_읽는_필드를_정하지_않으면_알린다()
@@ -274,18 +222,6 @@ namespace Testing.Shared.Generator.Tests
                 + "{\"op\":\"create\",\"as\":\"cuttingStation\",\"type\":\"CuttingStation\"},{\"op\":\"call\",\"target\":\"cuttingStation\",\"method\":\"OnWorkHeld\",\"args\":[1.9]}]}");
             var hint = GenerationPipeline.RatioHint(prev, "Expected: 1 But was: 0.75999999f", Fx.Catalog);
             Assert.That(hint, Does.Contain("1.9 / 2.5"));
-        }
-        [Test]
-        public void needs_와_Awake_가_있는_클래스는_짝_컴포넌트를_on_으로_붙이고_awake_를_넣는다()
-        {
-            var cat = ApiCatalog.FromJson(Json.Parse("{\"classes\":[{\"class\":\"Mover\",\"kind\":\"component\",\"needs\":[\"IPad\"],\"lifecycle\":[\"Awake\"],\"members\":[]},"
-                + "{\"class\":\"FakePad\",\"kind\":\"component\",\"implements\":[\"IPad\"],\"members\":[]}]}"));
-            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"mover\",\"type\":\"Mover\"},{\"op\":\"setField\",\"target\":\"mover\"},"
-                + "{\"op\":\"create\",\"as\":\"fakePad\",\"type\":\"FakePad\"},{\"op\":\"expect\"}]}]}");
-            ResponseNormalizer.EnsureLifecycle(plan, cat);
-            Assert.That(Json.ReSerialize(plan), Is.EqualTo("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"mover\",\"type\":\"Mover\"},"
-                + "{\"op\":\"create\",\"as\":\"fakePad\",\"type\":\"FakePad\",\"on\":\"mover\"},{\"op\":\"awake\",\"target\":\"mover\"},"
-                + "{\"op\":\"setField\",\"target\":\"mover\"},{\"op\":\"expect\"}]}]}"));
         }
     }
 }
