@@ -274,7 +274,13 @@ namespace Testing.Shared.Generator
             {
                 if (x.TryGetValue("type", out var t) && t is string tn) classes.Add(tn);
                 if (x.TryGetValue("args", out var av) && av is List<object> al && x.TryGetValue("method", out var mv))
-                    foreach (var a in al) if (a is double d && Math.Abs(d) > 1e-9) args.Add((mv + " 의 인자", d));
+                    foreach (var a in al)
+                    {
+                        if (a is double d && Math.Abs(d) > 1e-9) args.Add((mv + " 의 인자", d));
+                        // vec3 인자는 성분을 하나씩 본다(예: 높이 0.45 를 0.45 배로 세면 0.2025)
+                        if (a is Dictionary<string, object> ad && ad.TryGetValue("vec3", out var vv) && vv is List<object> vl)
+                            foreach (var e in vl) if (e is double de && Math.Abs(de) > 1e-9) args.Add((mv + " 의 vec3 인자 성분", de));
+                    }
                 if (x.TryGetValue("fields", out var fv) && fv is Dictionary<string, object> fd)
                     foreach (var kv in fd) if (kv.Value is double d2 && Math.Abs(d2) > 1e-9) args.Add((kv.Key, d2));
             }
@@ -285,6 +291,20 @@ namespace Testing.Shared.Generator
                         foreach (System.Text.RegularExpressions.Match k in System.Text.RegularExpressions.Regex.Matches(m.Name ?? "", @"([A-Za-z_][A-Za-z0-9_]*)\((-?[0-9.]+)\)"))
                             if (double.TryParse(k.Groups[2].Value, System.Globalization.NumberStyles.Float, inv, out var kvv) && Math.Abs(kvv) > 1e-9)
                                 consts.Add((c.Name + "." + k.Groups[1].Value + " 기본값", kvv));
+            // 부른 메서드의 카탈로그 설명에 적힌 계수(예: "delta.y *= 0.45")
+            foreach (var x in steps.OfType<Dictionary<string, object>>())
+            {
+                if (!(x.TryGetValue("method", out var mo) && mo is string mn)) continue;
+                var owner = x.TryGetValue("type", out var ty) && ty is string tys ? tys : null;
+                foreach (var cls in owner != null ? new[] { owner } : classes.ToArray())
+                {
+                    var m = catalog.FindMember(cls, mn);
+                    if (m?.Note == null) continue;
+                    foreach (System.Text.RegularExpressions.Match k in System.Text.RegularExpressions.Regex.Matches(m.Note, @"(?<![A-Za-z0-9_.])(\d+\.\d+)(?![0-9])"))
+                        if (double.TryParse(k.Groups[1].Value, System.Globalization.NumberStyles.Float, inv, out var nv) && Math.Abs(nv) > 1e-9 && !consts.Any(q => Math.Abs(q.v - nv) < 1e-9))
+                            consts.Add((cls + "." + mn + " 설명의 계수", nv));
+                }
+            }
             foreach (var a in args)
                 foreach (var k in consts)
                 {

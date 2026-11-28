@@ -233,6 +233,13 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(GenerationPipeline.RepeatsFailedValue(w, "Expected: 0.9 But was: 0.2", out _), Is.False);
         }
         [Test]
+        public void repair_실제_값이_vec3_성분과_메서드_설명의_계수의_곱이면_식을_알려_준다()
+        {
+            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"invokePrivate\",\"static\":true,\"type\":\"ThrownItem\",\"method\":\"WeightedDistance\",\"args\":[{\"vec3\":[0,0.45,0]},{\"vec3\":[0,0,0]}],\"as\":\"result\"}]}");
+            var hint = GenerationPipeline.RatioHint(prev, "Expected: 0.449999988f But was: 0.202499986f", Fx.Catalog);
+            Assert.That(hint, Does.Contain("0.45 * 0.45"));
+        }
+        [Test]
         public void 틀린_기대값을_식으로_다시_써도_알린다()
         {
             var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"approx\",\"expected\":{\"expr\":\"1.5 / 1.5 * 0.5\"}}]}]}");
