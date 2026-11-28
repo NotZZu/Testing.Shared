@@ -296,6 +296,60 @@ namespace Testing.Shared.Generator
         }
 
         /// <summary>
+        /// 카탈로그의 needs(같은 오브젝트에 있어야 하는 형식)와 lifecycle(Awake)을 준비 단계에 채운다.
+        /// 필요한 형식을 구현한 클래스를 create 의 on 으로 바로 뒤에 붙이고(이미 따로 만든 것이 있으면 그 create 를 옮겨 붙인다),
+        /// Awake 가 있는 클래스인데 awake 단계가 없으면 짝 컴포넌트 뒤에 넣는다. 게임 코드의 Awake 가 GetComponent 로 짝을 찾기 때문이다.
+        /// </summary>
+        public static void EnsureLifecycle(object parsed, ApiCatalog catalog)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var step = steps[i] as Dictionary<string, object>;
+                    if (step == null || Op(step) != "create" || !(step.TryGetValue("as", out var a) && a is string v) || !(step.TryGetValue("type", out var t) && t is string cls)) continue;
+                    var needs = catalog.NeedsOf(cls);
+                    var lifecycle = catalog.LifecycleOf(cls);
+                    var hasAwake = lifecycle != null && (lifecycle.Contains("Awake") || lifecycle.Contains("OnEnable"));
+                    if (needs.Count == 0 && !hasAwake) continue;
+                    var at = i + 1;
+                    foreach (var need in needs)
+                    {
+                        var on = steps.OfType<Dictionary<string, object>>().FirstOrDefault(x => Op(x) == "create" && Str(x, "on") == v
+                                     && (Str(x, "type") == need || (catalog.Get(Str(x, "type"))?.Implements.Contains(need) ?? false)));
+                        if (on != null) continue;
+                        var impl = catalog.Classes.FirstOrDefault(k => k.IsCreatable && (k.Name == need || k.Implements.Contains(need)))?.Name;
+                        if (impl == null) continue;
+                        var loose = steps.OfType<Dictionary<string, object>>().FirstOrDefault(x => Op(x) == "create" && Str(x, "type") == impl && Str(x, "on") == null);
+                        if (loose != null)
+                        {
+                            var j = steps.IndexOf(loose);
+                            steps.RemoveAt(j);
+                            if (j < at) at--;
+                            loose["on"] = v;
+                            steps.Insert(at++, loose);
+                        }
+                        else
+                        {
+                            var name = char.ToLowerInvariant(impl[0]) + impl.Substring(1);
+                            var text = Json.ReSerialize(steps);
+                            for (var n = 2; text.Contains("\"" + name + "\""); n++) name = char.ToLowerInvariant(impl[0]) + impl.Substring(1) + n;
+                            steps.Insert(at++, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", impl }, { "on", v } });
+                        }
+                    }
+                    if (hasAwake && !steps.OfType<Dictionary<string, object>>().Any(x => Op(x) == "awake" && Str(x, "target") == v))
+                        steps.Insert(at, new Dictionary<string, object> { { "op", "awake" }, { "target", v } });
+                }
+            }
+        }
+
+        private static string Op(Dictionary<string, object> x) => x.TryGetValue("op", out var o) ? o as string : null;
+        private static string Str(Dictionary<string, object> x, string k) => x.TryGetValue(k, out var o) ? o as string : null;
+
+        /// <summary>
         /// 결과를 받지 않은 Try 메서드(bool 을 돌려주는 준비 호출, 예: TryPlace)는 결과를 받아 assume 으로 성공을 확인한다.
         /// 준비가 실패하면 엉뚱한 기대값 실패 대신 '준비 오류'와 그 호출 이름이 남아, 실행 결과로 고칠 때 원인을 알 수 있다.
         /// 첫 expect 보다 앞에 있는 호출만, case 당 assume 4개까지 넣는다.

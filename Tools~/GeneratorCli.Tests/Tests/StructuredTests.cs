@@ -275,5 +275,17 @@ namespace Testing.Shared.Generator.Tests
             var hint = GenerationPipeline.RatioHint(prev, "Expected: 1 But was: 0.75999999f", Fx.Catalog);
             Assert.That(hint, Does.Contain("1.9 / 2.5"));
         }
+        [Test]
+        public void needs_와_Awake_가_있는_클래스는_짝_컴포넌트를_on_으로_붙이고_awake_를_넣는다()
+        {
+            var cat = ApiCatalog.FromJson(Json.Parse("{\"classes\":[{\"class\":\"Mover\",\"kind\":\"component\",\"needs\":[\"IPad\"],\"lifecycle\":[\"Awake\"],\"members\":[]},"
+                + "{\"class\":\"FakePad\",\"kind\":\"component\",\"implements\":[\"IPad\"],\"members\":[]}]}"));
+            var plan = Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"mover\",\"type\":\"Mover\"},{\"op\":\"setField\",\"target\":\"mover\"},"
+                + "{\"op\":\"create\",\"as\":\"fakePad\",\"type\":\"FakePad\"},{\"op\":\"expect\"}]}]}");
+            ResponseNormalizer.EnsureLifecycle(plan, cat);
+            Assert.That(Json.ReSerialize(plan), Is.EqualTo("{\"cases\":[{\"steps\":[{\"op\":\"create\",\"as\":\"mover\",\"type\":\"Mover\"},"
+                + "{\"op\":\"create\",\"as\":\"fakePad\",\"type\":\"FakePad\",\"on\":\"mover\"},{\"op\":\"awake\",\"target\":\"mover\"},"
+                + "{\"op\":\"setField\",\"target\":\"mover\"},{\"op\":\"expect\"}]}]}"));
+        }
     }
 }
