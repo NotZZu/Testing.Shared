@@ -244,6 +244,8 @@ namespace Testing.Shared.Generator
                     CheckAssumeFields(wrapped, catalog, pre);
                     if (failedCase != null && RepeatsFailedValue(wrapped, initialFeedback, out var fx))
                         pre.Add("cases[0].steps", "실행에서 이미 틀린 것으로 확인된 기대값 " + fx + " 을 다시 썼다. 해석과 카탈로그로 실제 동작을 다시 따져 기대값을 바꾼다");
+                    else if (failedCase != null && SameSteps(wrapped, failedCase))
+                        pre.Add("cases[0].steps", "실행에서 실패한 case 와 단계가 똑같다. 실패 메시지가 가리키는 단계(준비, 호출, 검증 중 하나)를 바꾼다");
                     return pre;
                 });
 
@@ -499,9 +501,33 @@ namespace Testing.Shared.Generator
                     if ((x.TryGetValue("op", out var o) ? o as string : null) != "expect" || !x.TryGetValue("expected", out var v)) continue;
                     if (isBool && v is bool b && b == (expectedText == "True")) return true;
                     if (!isBool && v is double d && Math.Abs(d - ev) < 1e-3) return true;
+                    if (!isBool && v is Dictionary<string, object> vo && vo.TryGetValue("expr", out var ex) && ex is string exs
+                        && Arith.TryEval(exs, out var xv) && Math.Abs(xv - ev) < 1e-3) return true;
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// 고친 case 의 단계가 실패한 case 와 같은지(근거 문구는 빼고 비교). v48 repair 에서 COOK-003 두 TC 가
+        /// 실패한 계획을 그대로 다시 내고 검증을 통과한 것을 막는다.
+        /// </summary>
+        public static bool SameSteps(Dictionary<string, object> wrapped, Dictionary<string, object> failedCase)
+        {
+            if (wrapped == null || failedCase == null) return false;
+            if (!(wrapped.TryGetValue("cases", out var cs) && cs is List<object> cases && cases.Count > 0 && cases[0] is Dictionary<string, object> c0)) return false;
+            return StepsKey(c0) != null && StepsKey(c0) == StepsKey(failedCase);
+        }
+
+        private static readonly string[] IgnoredStepKeys = { "evidence", "why", "note" };
+
+        private static string StepsKey(Dictionary<string, object> c)
+        {
+            if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return null;
+            var copy = steps.Select(x => x is Dictionary<string, object> d
+                ? (object)d.Where(kv => !IgnoredStepKeys.Contains(kv.Key)).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value)
+                : x).ToList();
+            return Json.ReSerialize(copy);
         }
 
         /// <summary>진입점 메서드마다 그 메서드를 부르는 단계의 모양. 공개 여부와 static 에 맞춰 call 이나 invokePrivate 를 고른다.</summary>

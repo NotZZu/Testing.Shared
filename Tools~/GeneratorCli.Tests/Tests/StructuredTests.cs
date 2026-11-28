@@ -232,5 +232,20 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(GenerationPipeline.RepeatsFailedValue(w, "준비 단계 확인 실패: x Expected: 0.45 But was: 0.2", out _), Is.False);
             Assert.That(GenerationPipeline.RepeatsFailedValue(w, "Expected: 0.9 But was: 0.2", out _), Is.False);
         }
+        [Test]
+        public void 틀린_기대값을_식으로_다시_써도_알린다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"expect\",\"is\":\"approx\",\"expected\":{\"expr\":\"1.5 / 1.5 * 0.5\"}}]}]}");
+            Assert.That(GenerationPipeline.RepeatsFailedValue(w, "Expected: 0.5f +/- 0.00999999978f But was: -1.0f", out _), Is.True);
+        }
+        [Test]
+        public void 실패한_case_와_근거만_다르고_단계가_같으면_같다고_본다()
+        {
+            var prev = (Dictionary<string, object>)Json.Parse("{\"steps\":[{\"op\":\"call\",\"target\":\"a\",\"method\":\"M\"},{\"op\":\"expect\",\"is\":\"true\",\"evidence\":\"x\"}]}");
+            var same = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"method\":\"M\",\"op\":\"call\",\"target\":\"a\"},{\"op\":\"expect\",\"is\":\"true\",\"evidence\":\"y\"}]}]}");
+            var diff = (Dictionary<string, object>)Json.Parse("{\"cases\":[{\"steps\":[{\"op\":\"call\",\"target\":\"a\",\"method\":\"N\"},{\"op\":\"expect\",\"is\":\"true\"}]}]}");
+            Assert.That(GenerationPipeline.SameSteps(same, prev), Is.True);
+            Assert.That(GenerationPipeline.SameSteps(diff, prev), Is.False);
+        }
     }
 }

@@ -23,8 +23,9 @@ namespace Testing.Shared.Generator.Tests
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
                 { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
-    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" } ] },
-  { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""] },
+    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" } ] },
+  { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""],
+    ""members"": [ { ""name"": ""Reading"", ""memberKind"": ""property"", ""signature"": ""GaugeReading {get}"", ""visibility"": ""public"" } ] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
     ""requires"": [""Bulb""], ""lifecycle"": [""Awake""],
     ""members"": [ { ""name"": ""Level"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
@@ -64,6 +65,17 @@ namespace Testing.Shared.Generator.Tests
             var text = r.ToFeedback();
             Assert.That(text, Does.Contain("Mode 에 Blink 값이 없다"));
             Assert.That(text, Does.Contain("Dim"));
+        }
+
+        [Test]
+        public void 인터페이스_필드에_구현_객체의_다른_형식_멤버를_넣으면_객체를_그대로_넣으라고_알려_준다()
+        {
+            const string g = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
+            var bad = Validate(Plan(CreateDial, g, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_gauge"", ""value"": { ""ref"": ""g"", ""member"": ""Reading"" } }", AwakeDial, ExpectValue));
+            Assert.That(bad.ToFeedback(), Does.Contain("Gauge.Reading 는 GaugeReading 형식이다"));
+            Assert.That(bad.ToFeedback(), Does.Contain("{\"ref\":\"g\"}"));
+            var ok = Validate(Plan(CreateDial, g, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_gauge"", ""value"": { ""ref"": ""g"" } }", AwakeDial, ExpectValue));
+            Assert.That(ok.ToFeedback(), Does.Not.Contain("형식이다"));
         }
 
         [Test]

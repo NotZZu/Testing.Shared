@@ -598,6 +598,10 @@ namespace Testing.Shared.Generator
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
                         if ((t == "bool") != (mt == "bool")) return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
                         if (catalog.Has(t) && catalog.Has(mt) && !catalog.IsKindOf(mt, t)) return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
+                        // 인터페이스 자리(카탈로그 클래스가 구현한다고 밝힌 형식)에 다른 형식 멤버를 넘기면 실행 중 형 변환 오류가 난다
+                        if (mt != t && !(catalog.Has(mt) && catalog.IsKindOf(mt, t)) && catalog.Classes.Any(k => k.Implements.Contains(t)))
+                            return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다. " + t + " 자리에는 " + t + " 를 구현한 객체 변수를 그대로 넣는다"
+                                + (catalog.IsKindOf(mv.ClassName, t) ? ": {\"ref\":\"" + value.RefName + "\"}" : "");
                         // 클래스 자리에 컬렉션이나 값 형식 멤버를 넘기면 컴파일되지 않는다
                         if (catalog.Has(t) && !catalog.Has(mt) && mt != t && (mt.Contains("<") || mt.Contains("[") || memberNumeric || mt == "bool" || mt == "string" || mt == "Vector3"))
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다. " + t + " 가 필요하다";
