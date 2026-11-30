@@ -210,10 +210,12 @@ namespace Testing.Shared.Generator
                 // 변환 불가는 첫 시도에서만 고를 수 있다. 검증 오류를 받은 뒤에는 고쳐서 case 를 내야 한다.
                 // 진입점 분석이 B2(Update 안에서 Time.deltaTime 을 읽음)가 아니면 measureDt 와 expectedMinus 를 스키마에서 뺀다.
                 var allowDt = !(options.SeamHints && !string.IsNullOrEmpty(req.SeamClass) && req.SeamClass != "B2");
-                var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0, allowDt,
+                // 진입점 분석이 코드 시험 대상(C 가 아닌 분류)으로 정한 요구사항은 변환 불가를 고를 수 없다(v51u: gemma-4-12b 가 17 TC 전부 변환 불가로 답함).
+                var codeTarget = options.SeamHints && !string.IsNullOrEmpty(req.SeamClass) && req.SeamClass != "C";
+                var schema = options.Structured ? Schemas.Stage2Case(catalog, classes, options.EvidenceRefs, i, options.Reasoning, attempt == 0 && !codeTarget, allowDt,
                     options.SeamHints ? req.SeamMethods : null, options.SeamHints && req.SeamClass == "A",
                     options.SeamHints ? StaticOnlyOwners(req, catalog) : null) : null;
-                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, options.SeamHints, options.SeamHints ? SeamShapes(req, catalog) : null);
+                var prompt = PromptBuilder.BuildStage2Case(req, designJson, i, design.TestCases[i].Title, catalogText, feedback, options.EvidenceRefs, options.Reasoning, options.Structured, options.SeamHints, options.SeamHints ? SeamShapes(req, catalog) : null, codeTarget);
                 var response = Call(client, prompt, "plan", req.Id + "#" + i, attempt, report, schema);
 
                 Dictionary<string, object> wrapped = null;
@@ -232,7 +234,7 @@ namespace Testing.Shared.Generator
                     ResponseNormalizer.DropVoidResults(wrapped, catalog);
                     ResponseNormalizer.AssumeTryCalls(wrapped, catalog);
                     if (initialFeedback != null) ResponseNormalizer.ExpectLogsSeenAtRuntime(wrapped, initialFeedback);
-                    if (!firstTry && wrapped.ContainsKey("unconvertible"))
+                    if ((!firstTry || codeTarget) && wrapped.ContainsKey("unconvertible"))
                     {
                         pre.Add("$.unconvertible", "재시도에서는 변환 불가로 바꿀 수 없다. 지적된 문제를 고쳐 case 를 출력한다");
                         return pre;

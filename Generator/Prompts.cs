@@ -209,7 +209,7 @@ EditMode 시험 준비 규칙
 
         /// <summary>TC 하나만 case 로 바꾸게 하는 2단계 프롬프트. 출력은 {"case": {...}} 또는 {"unconvertible": "사유"}.</summary>
         public static Prompt BuildStage2Case(RequirementInput req, string designJson, int designIndex, string designTitle,
-            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false, bool namingRule = false, bool seamHint = false, string seamShapes = null)
+            string catalogText, string previousFeedback, bool autoEvidence, bool reasoning = false, bool namingRule = false, bool seamHint = false, string seamShapes = null, bool caseOnly = false)
         {
             var sb = new StringBuilder();
             sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
@@ -227,7 +227,9 @@ EditMode 시험 준비 규칙
             }
             sb.Append("## 요청\n").Append("TC 설계의 testCases[").Append(designIndex).Append("] 하나만 변환한다. 제목: ").Append(designTitle).Append('\n')
               .Append("case 의 designIndex 는 ").Append(designIndex).Append(" 이다. 다른 TC 는 만들지 않는다.\n")
-              .Append("코드로 옮길 수 있으면 {\"case\": {...}} 를, 옮길 수 없으면 {\"unconvertible\": \"카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 밝힌 사유 한 문장\"} 을 출력한다.\n");
+              .Append(caseOnly
+                  ? "진입점 분석에서 코드 시험 대상으로 분류된 요구사항이다. 카탈로그의 클래스, 필드, 메서드로 준비해 {\"case\": {...}} 를 출력한다.\n"
+                  : "코드로 옮길 수 있으면 {\"case\": {...}} 를, 옮길 수 없으면 {\"unconvertible\": \"카탈로그에 없는 것이나 EditMode 로 만들 수 없는 조건을 밝힌 사유 한 문장\"} 을 출력한다.\n");
             if (!string.IsNullOrEmpty(previousFeedback))
                 sb.Append("이번에는 변환 불가를 고를 수 없다. 아래 문제를 고쳐 case 를 출력한다.\n");
             if (reasoning)
