@@ -285,5 +285,21 @@ namespace Testing.Shared.Generator.Tests
                 {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""equal"",""expected"":true}]}]}");
             Assert.That(GenerationPipeline.SameSteps(changed, failed), Is.False);
         }
+
+        [Test]
+        public void 사전조건이_있으면_첫_확인_전에_assume_이_있어야_한다()
+        {
+            var noAssume = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""steps"":[{""op"":""create"",""as"":""h"",""type"":""PlayerHands""},
+                {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""false""}]}]}");
+            var withAssume = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""steps"":[{""op"":""create"",""as"":""h"",""type"":""PlayerHands""},
+                {""op"":""assume"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""false""},
+                {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""false""}]}]}");
+            var r1 = new ValidationResult(); GenerationPipeline.CheckPreconditionAssume(noAssume, "물건 소지 중", r1);
+            Assert.That(r1.IsValid, Is.False);
+            var r2 = new ValidationResult(); GenerationPipeline.CheckPreconditionAssume(withAssume, "물건 소지 중", r2);
+            Assert.That(r2.IsValid, Is.True);
+            var r3 = new ValidationResult(); GenerationPipeline.CheckPreconditionAssume(noAssume, "없음", r3);
+            Assert.That(r3.IsValid, Is.True);
+        }
     }
 }

@@ -32,6 +32,7 @@ namespace Testing.Shared.Generator.Cli
         public double? RetryTemperature;    // 재시도마다 올리는 온도 폭
         public bool SeamHints;              // seams.json 의 시험 진입점 분석을 2단계에 넣음
         public string FallbackProfile;      // 요구사항 단위 처리에서 계획을 못 만든 요구사항만 이 프로필로 다시 처리
+        public bool PreconditionAssume;     // 사전조건이 있는 TC 는 첫 확인 전에 assume 요구
     }
 
     public static class Commands
@@ -234,7 +235,7 @@ namespace Testing.Shared.Generator.Cli
 
             var ledger = new RunLedger { BudgetKrw = opt.BudgetKrw };
             var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs, PlanPerCase = opt.PlanPerCase, Reasoning = opt.Reasoning,
-                RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints };
+                RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints, PreconditionAssume = opt.PreconditionAssume };
             var batch = new BatchResult { Granularity = opt.Granularity };
             string stopped = null;
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -289,7 +290,7 @@ namespace Testing.Shared.Generator.Cli
                 if (string.IsNullOrEmpty(key)) return "환경 변수 " + fp.ApiKeyEnv + " 비어 있음";
             }
             var fpipe = new PipelineOptions { MaxRetries = pipeline.MaxRetries, Structured = opt.Structured ?? fp.Structured, EvidenceRefs = pipeline.EvidenceRefs,
-                PlanPerCase = pipeline.PlanPerCase, Reasoning = pipeline.Reasoning, RetryTemperature = pipeline.RetryTemperature, SeamHints = pipeline.SeamHints };
+                PlanPerCase = pipeline.PlanPerCase, Reasoning = pipeline.Reasoning, RetryTemperature = pipeline.RetryTemperature, SeamHints = pipeline.SeamHints, PreconditionAssume = pipeline.PreconditionAssume };
             var replaced = new List<string>();
             var kept = new List<string>();
             try
@@ -331,7 +332,7 @@ namespace Testing.Shared.Generator.Cli
             Directory.CreateDirectory(outDir);
             var ledger = new RunLedger();
             var pipeline = new PipelineOptions { MaxRetries = opt.MaxRetries, Structured = opt.Structured ?? p.Structured, EvidenceRefs = opt.EvidenceRefs,
-                PlanPerCase = true, Reasoning = opt.Reasoning, RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints };
+                PlanPerCase = true, Reasoning = opt.Reasoning, RetryTemperature = opt.RetryTemperature, SeamHints = opt.SeamHints, PreconditionAssume = opt.PreconditionAssume };
 
             var ok = 0;
             var remaining = new Dictionary<string, object>();

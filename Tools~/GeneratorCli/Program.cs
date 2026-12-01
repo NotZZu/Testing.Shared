@@ -107,6 +107,7 @@ namespace Testing.Shared.Generator.Cli
                         if (o.TryGetValue("structured", out var st)) opt.Structured = st == "true";
                         if (o.TryGetValue("seam-hints", out var sh)) opt.SeamHints = sh == "true";
                         if (o.TryGetValue("fallback", out var fbp)) opt.FallbackProfile = fbp;
+                        if (o.TryGetValue("precondition-assume", out var pa)) opt.PreconditionAssume = pa == "true";
                         if (o.TryGetValue("retry-temperature", out var rt)) opt.RetryTemperature = double.Parse(rt, System.Globalization.CultureInfo.InvariantCulture);
                         if (cmd == "repair") return Commands.Repair(cfg, inputs, opt, Require(o, "plans"), Require(o, "failures"), env);
                         return Commands.Generate(cfg, inputs, opt, env);

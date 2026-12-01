@@ -83,6 +83,13 @@ namespace Testing.Shared.Generator
 
         /// <summary>TC 단위 2단계 프롬프트에 요구사항의 시험 진입점 분석(seams.json)을 넣는다.</summary>
         public bool SeamHints;
+
+        /// <summary>
+        /// TC 설계에 사전조건이 있으면 첫 확인 전에 그 사전조건을 확인하는 assume 을 요구한다.
+        /// v61: INT-007(이미 하나를 든 상태)처럼 사전조건 준비를 빠뜨린 시험이 행동 없이도 통과해 약한 시험이 되는 것을,
+        /// 실행 시 준비 확인 실패로 드러내 repair 의 준비 단계 수정(SameSetup)으로 이어지게 하려고 넣었다.
+        /// </summary>
+        public bool PreconditionAssume;
     }
 
     /// <summary>요구사항 1건을 1단계(TC 설계) → 2단계(실행 계획)로 처리한다.</summary>
@@ -242,6 +249,7 @@ namespace Testing.Shared.Generator
                     pre.AddRange(v.Issues);
                     if (options.SeamHints) CheckEntryPoint(wrapped, req, pre, catalog);
                     CheckAssumeFields(wrapped, catalog, pre);
+                    if (options.PreconditionAssume) CheckPreconditionAssume(wrapped, design.TestCases[i].Precondition, pre);
                     if (failedCase != null && RepeatsFailedValue(wrapped, initialFeedback, out var fx))
                         pre.Add("cases[0].steps", "실행에서 이미 틀린 것으로 확인된 기대값 " + fx + " 을 다시 썼다. 해석과 카탈로그로 실제 동작을 다시 따져 기대값을 바꾼다");
                     else if (failedCase != null && initialFeedback != null && initialFeedback.Contains("준비 단계 확인 실패") && SameSetup(wrapped, failedCase))
@@ -646,6 +654,25 @@ namespace Testing.Shared.Generator
         /// 진입점 분석이 있는 요구사항은 그 진입점 메서드를 하나 이상 불러야 한다.
         /// 엉뚱한 메서드만 부르고 값만 확인하는 계획(요구사항과 상관없는 시험)을 거른다.
         /// </summary>
+        private static readonly string[] EmptyPreconditions = { "", "-", "없음", "N/A", "해당 없음" };
+
+        /// <summary>사전조건이 있는 TC 의 case 는 첫 expect 전에 assume 이 하나 이상 있어야 한다.</summary>
+        public static void CheckPreconditionAssume(Dictionary<string, object> plan, string precondition, ValidationResult issues)
+        {
+            var pc = (precondition ?? "").Trim().TrimEnd('.');
+            if (EmptyPreconditions.Contains(pc)) return;
+            if (!(plan.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                var steps = (c.TryGetValue("steps", out var st) ? st as List<object> : null)?.OfType<Dictionary<string, object>>().ToList();
+                if (steps == null) continue;
+                var first = steps.FindIndex(x => x.TryGetValue("op", out var op) && (op as string == "expect" || op as string == "expectLog"));
+                var upto = first < 0 ? steps : steps.Take(first);
+                if (!upto.Any(x => x.TryGetValue("op", out var op) && op as string == "assume"))
+                    issues.Add("cases[0].steps", "TC 설계의 사전조건(\"" + pc + "\")을 준비했는지 확인하는 assume 이 없다. 사전조건을 만드는 단계 뒤, 행동 단계 앞에 그 상태를 확인하는 assume 을 하나 넣는다");
+            }
+        }
+
         private static void CheckEntryPoint(Dictionary<string, object> plan, RequirementInput req, ValidationResult issues, ApiCatalog catalog = null)
         {
             if (req.SeamMethods == null || req.SeamMethods.Count == 0) return;
