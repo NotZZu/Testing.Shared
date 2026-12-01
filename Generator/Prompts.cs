@@ -155,7 +155,13 @@ EditMode 시험 준비 규칙
         public static Prompt BuildStage1(RequirementInput req, string previousFeedback) => BuildStage1(req, previousFeedback, null);
 
         /// <summary>evidence 가 있으면 명세 본문 대신 번호 붙은 근거 목록을 주고, 근거는 번호로만 고르게 한다.</summary>
-        public static Prompt BuildStage1(RequirementInput req, string previousFeedback, EvidenceList evidence)
+        public static Prompt BuildStage1(RequirementInput req, string previousFeedback, EvidenceList evidence) => BuildStage1(req, previousFeedback, evidence, false);
+
+        /// <summary>
+        /// seamHint 이면 시험 진입점 분석을 1단계에도 넣어, 절차와 기대 결과를 그 진입점으로 관찰할 수 있는 값으로 쓰게 한다.
+        /// v60: 설계가 관찰할 수 없는 결과(20초면 소멸, 완료 순간 진행도 1)를 요구해 2단계와 repair 가 맴도는 것을 줄이려고 넣었다.
+        /// </summary>
+        public static Prompt BuildStage1(RequirementInput req, string previousFeedback, EvidenceList evidence, bool seamHint)
         {
             var sb = new StringBuilder();
             sb.Append("## 요구사항\n").Append(req.RowText).Append("\n\n");
@@ -171,6 +177,9 @@ EditMode 시험 준비 규칙
                 sb.Append("## 근거 목록(요구사항 표와 명세 본문의 각 줄)\n").Append(evidence.PromptText()).Append('\n');
             else
                 sb.Append("## 명세 본문\n").Append(req.SpecContext).Append("\n\n");
+            if (seamHint && !string.IsNullOrWhiteSpace(req.SeamHint))
+                sb.Append("## 이 요구사항의 시험 진입점(사전 분석)\n").Append(req.SeamHint.Trim()).Append("\n")
+                  .Append("TC 의 절차와 기대 결과는 위 진입점을 부르고 그 결과로 확인할 수 있는 값으로 쓴다. 이 진입점으로 관찰할 수 없는 동작은 TC 로 만들지 않는다.\n\n");
             sb.Append("## 요청\n").Append(req.Id).Append(" 의 TC 설계를 JSON 으로 출력한다. requirementId 는 ").Append(req.Id).Append(" 이다.\n");
             AppendFeedback(sb, previousFeedback);
 

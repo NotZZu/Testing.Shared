@@ -285,5 +285,13 @@ namespace Testing.Shared.Generator.Tests
                 {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""equal"",""expected"":true}]}]}");
             Assert.That(GenerationPipeline.SameSteps(changed, failed), Is.False);
         }
+
+        [Test]
+        public void 진입점_힌트를_켜면_1단계에도_진입점_분석이_들어간다()
+        {
+            var req = new RequirementInput { Id = "FR-X-001", RowText = "행", SpecContext = "본문", SeamHint = "A.Do() [public]" };
+            Assert.That(PromptBuilder.BuildStage1(req, null, null, true).User, Does.Contain("시험 진입점(사전 분석)").And.Contain("A.Do()"));
+            Assert.That(PromptBuilder.BuildStage1(req, null, null, false).User, Does.Not.Contain("시험 진입점"));
+        }
     }
 }

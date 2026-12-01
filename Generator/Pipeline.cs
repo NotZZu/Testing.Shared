@@ -101,7 +101,7 @@ namespace Testing.Shared.Generator
             var feedback = (string)null;
             for (var attempt = 0; attempt <= options.MaxRetries; attempt++)
             {
-                var prompt = PromptBuilder.BuildStage1(req, feedback, evidence);
+                var prompt = PromptBuilder.BuildStage1(req, feedback, evidence, options.SeamHints && req.SeamClass != "C");
                 var response = Call(client, prompt, "design", req.Id, attempt, result.Design1, schema1);
 
                 string json = null;
