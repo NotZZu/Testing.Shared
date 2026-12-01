@@ -272,5 +272,22 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(GenerationPipeline.SameSteps(same, prev), Is.True);
             Assert.That(GenerationPipeline.SameSteps(diff, prev), Is.False);
         }
+
+        [Test]
+        public void 같은_변수를_같은_형식으로_다시_만들면_뒤의_create_를_지우고_fields_를_합친다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""steps"":[
+                {""op"":""create"",""as"":""cuttingStation"",""type"":""CuttingStation""},
+                {""op"":""create"",""as"":""def"",""type"":""IngredientDefinition""},
+                {""op"":""create"",""as"":""def"",""type"":""IngredientDefinition"",""fields"":{""Choppable"":true}},
+                {""op"":""create"",""as"":""cuttingStation"",""type"":""CuttingStation""},
+                {""op"":""create"",""as"":""x"",""type"":""A""},
+                {""op"":""create"",""as"":""x"",""type"":""B""}]}]}");
+            ResponseNormalizer.DropDuplicateCreates(w);
+            var steps = (List<object>)((Dictionary<string, object>)((List<object>)w["cases"])[0])["steps"];
+            Assert.That(steps.Count, Is.EqualTo(4));
+            var def = (Dictionary<string, object>)steps[1];
+            Assert.That(((Dictionary<string, object>)def["fields"])["Choppable"], Is.EqualTo(true));
+        }
     }
 }

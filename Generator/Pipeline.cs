@@ -224,6 +224,7 @@ namespace Testing.Shared.Generator
                     wrapped = ResponseNormalizer.WrapSingleCase(parsed, req.Id, i, pre);
                     if (wrapped == null) return pre;
                     ResponseNormalizer.DeclareMissingObjects(wrapped, catalog, classes);
+                    ResponseNormalizer.DropDuplicateCreates(wrapped);
                     ResponseNormalizer.EnsureInitCalls(wrapped, catalog, classes);
                     ResponseNormalizer.FixEnumStrings(wrapped, catalog);
                     ResponseNormalizer.FixVariableStrings(wrapped);

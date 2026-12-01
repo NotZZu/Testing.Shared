@@ -362,6 +362,40 @@ namespace Testing.Shared.Generator
             }
         }
 
+        /// <summary>
+        /// 같은 변수를 같은 형식으로 두 번 만든 create 는 뒤의 것을 지우고, 뒤에만 있던 fields 는 앞의 create 에 합친다.
+        /// v62: 평가용 15건(e1)에서 2단계 실패 6건 중 4건이 "같은 이름의 변수가 이미 있다"였다. 모델이 변수를 만들기 전에
+        /// on 이나 target 으로 먼저 쓰면 DeclareMissingObjects 가 create 를 앞에 넣는데, 모델이 원래 쓴 create 가 뒤에 남아 겹쳤다.
+        /// 형식이 다르면 다른 객체를 뜻한 것이므로 건드리지 않는다(검증기가 알린다).
+        /// </summary>
+        public static void DropDuplicateCreates(object parsed)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var first = new Dictionary<string, Dictionary<string, object>>();
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var step = steps[i] as Dictionary<string, object>;
+                    if (step == null || (step.TryGetValue("op", out var op) ? op as string : null) != "create") continue;
+                    if (!(step.TryGetValue("as", out var a) && a is string name)) continue;
+                    if (!first.TryGetValue(name, out var earlier)) { first[name] = step; continue; }
+                    var t1 = earlier.TryGetValue("type", out var x1) ? x1 as string : null;
+                    var t2 = step.TryGetValue("type", out var x2) ? x2 as string : null;
+                    if (t1 == null || t1 != t2) continue;
+                    if (step.TryGetValue("fields", out var f2) && f2 is Dictionary<string, object> later)
+                    {
+                        if (!(earlier.TryGetValue("fields", out var f1) && f1 is Dictionary<string, object> ef)) earlier["fields"] = ef = new Dictionary<string, object>();
+                        foreach (var kv in later) if (!ef.ContainsKey(kv.Key)) ef[kv.Key] = kv.Value;
+                    }
+                    steps.RemoveAt(i);
+                    i--;
+                }
+            }
+        }
+
         private static void CollectNames(object node, List<string> into, bool top)
         {
             if (node is Dictionary<string, object> d)
