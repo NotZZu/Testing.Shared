@@ -371,6 +371,44 @@ namespace Testing.Shared.Generator.Tests
             Directory.Delete(outDir, true);
         }
 
+        /// <summary>주 모델이 2단계를 못 넘긴 요구사항만 대체 모델이 처음부터 다시 만든다.</summary>
+        [Test]
+        public void generate_대체_모델은_계획이_없는_요구사항만_다시_처리()
+        {
+            var ids = new[] { "FR-FRESH-001", "FR-DROP-017" };
+            var h = new FakeHandler();
+            var models = new List<string>();
+            h.Respond = body =>
+            {
+                var root = (Dictionary<string, object>)Json.Parse(body);
+                var model = (string)root["model"];
+                var user = (string)((Dictionary<string, object>)((List<object>)root["messages"])[1])["content"];
+                var m = Regex.Match(user, @"(FR-[A-Z]+-\d+) 의 (TC 설계|실행 계획)[를을]? JSON");
+                Assert.That(m.Success, Is.True, "요청 문구에서 요구사항을 찾지 못함");
+                var id = m.Groups[1].Value;
+                var plan = m.Groups[2].Value != "TC 설계";
+                models.Add(model + " " + id + (plan ? " plan" : " design"));
+                var mock = Fx.Mock(id + (plan ? ".plan" : ".design"));
+                if (model == "qwen2.5-coder:7b" && plan && id == "FR-DROP-017") mock = "{}";     // 주 모델은 DROP-017 계획을 끝내 못 만듦
+                return FakeHandler.Json("{\"choices\":[{\"message\":{\"content\":" + Json.Quote(mock) + "}}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40}}");
+            };
+            var outDir = Path.Combine(Path.GetTempPath(), "gcli_fb_" + Guid.NewGuid().ToString("N"));
+            var w = new StringWriter();
+            var inputs = GenerationInputs.Load(CliFx.DataDir);
+            var rc = Commands.Generate(CliFx.Config(), inputs,
+                new GenerateOptions { ProfileName = "qwen", Ids = ids.ToList(), OutDir = outDir, FallbackProfile = "ds" },
+                Env(h, new Dictionary<string, string> { { "DEEPSEEK_API_KEY", "DK" } }, w));
+            Assert.That(rc, Is.EqualTo(0), w.ToString());
+            var d = Path.Combine(outDir, "qwen");
+            Assert.That(models.Where(x => x.StartsWith("deepseek-flash")).ToList(), Is.EqualTo(new[] { "deepseek-flash FR-DROP-017 design", "deepseek-flash FR-DROP-017 plan" }));
+            Assert.That(File.Exists(Path.Combine(d, "FR-DROP-017.plan.json")), Is.True);
+            var cs = File.ReadAllText(Path.Combine(d, "GeneratedTests_qwen.cs"));
+            Assert.That(cs, Does.Contain("GEN-FR-DROP-017-01"));
+            Assert.That(cs, Does.Contain("GEN-FR-FRESH-001-01"));
+            Assert.That(File.ReadAllText(Path.Combine(d, "summary.md")), Does.Contain("대체 모델 ds: 바꿈 FR-DROP-017"));
+            Directory.Delete(outDir, true);
+        }
+
         [Test]
         public void generate_예산이_끊겨도_앞의_결과는_남긴다()
         {

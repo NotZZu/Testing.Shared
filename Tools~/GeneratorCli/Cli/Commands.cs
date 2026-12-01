@@ -31,6 +31,7 @@ namespace Testing.Shared.Generator.Cli
         public bool? Structured;            // 지정하면 프로필의 structured 값을 덮어씀
         public double? RetryTemperature;    // 재시도마다 올리는 온도 폭
         public bool SeamHints;              // seams.json 의 시험 진입점 분석을 2단계에 넣음
+        public string FallbackProfile;      // 요구사항 단위 처리에서 계획을 못 만든 요구사항만 이 프로필로 다시 처리
     }
 
     public static class Commands
@@ -247,10 +248,65 @@ namespace Testing.Shared.Generator.Cli
                 catch (LlmCallException e) { stopped = "호출 실패: " + e.Message; }
             }
 
+            var fallbackNote = (string)null;
+            if (stopped == null && !string.IsNullOrEmpty(opt.FallbackProfile) && opt.Granularity == CallGranularity.Requirement)
+                stopped = RunFallback(cfg, inputs, opt, items, batch, ledger, pipeline, outDir, env, out fallbackNote);
+
             clock.Stop();
-            WriteOutputs(p, cfg, inputs, batch, ledger, outDir, stopped, env, clock.Elapsed);
+            WriteOutputs(p, cfg, inputs, batch, ledger, outDir, stopped, env, clock.Elapsed, fallbackNote);
             return stopped == null ? 0 : 3;
         }
+
+        /// <summary>
+        /// 대체 모델. 주 모델이 계획을 만들지 못한 요구사항(1단계 실패, 2단계 실패, 시험 case 0개)만 다른 프로필로 처음부터 다시 처리한다.
+        /// 대체 결과도 계획이 없으면 주 모델 결과를 그대로 둔다. 모델마다 약한 요구사항 유형이 달라서(E4B 는 여러 객체를 차례로 준비하는 계획) 넣었다.
+        /// </summary>
+        private static string RunFallback(ModelConfig cfg, GenerationInputs inputs, GenerateOptions opt, IList<BatchItem> items, BatchResult batch,
+            RunLedger ledger, PipelineOptions pipeline, string outDir, CommandEnvironment env, out string note)
+        {
+            note = null;
+            var fp = cfg.Find(opt.FallbackProfile);
+            if (fp == null) return "대체 프로필 없음: " + opt.FallbackProfile;
+            var need = new List<int>();
+            for (var i = 0; i < batch.Results.Count && i < items.Count; i++)
+                if (!items[i].DesignOnly && NoPlan(batch.Results[i])) need.Add(i);
+            if (need.Count == 0) { note = "대체 모델 " + fp.Name + ": 다시 처리할 요구사항 없음"; return null; }
+
+            var key = "";
+            if (!fp.IsLocal)
+            {
+                key = (env.GetEnv(fp.ApiKeyEnv) ?? "").Trim();
+                if (string.IsNullOrEmpty(key)) return "환경 변수 " + fp.ApiKeyEnv + " 비어 있음";
+            }
+            var fpipe = new PipelineOptions { MaxRetries = pipeline.MaxRetries, Structured = opt.Structured ?? fp.Structured, EvidenceRefs = pipeline.EvidenceRefs,
+                PlanPerCase = pipeline.PlanPerCase, Reasoning = pipeline.Reasoning, RetryTemperature = pipeline.RetryTemperature, SeamHints = pipeline.SeamHints };
+            var replaced = new List<string>();
+            var kept = new List<string>();
+            try
+            {
+                using (var client = new HttpLlmClient(fp, cfg, key, env.HandlerFactory(), ledger, Path.Combine(outDir, "raw-" + Ident(fp.Name)), env.Sleep))
+                {
+                    foreach (var i in need)
+                    {
+                        var item = items[i];
+                        var r = GenerationPipeline.Run(client, item.Requirement, inputs.Catalog, item.TargetClasses, item.DesignOnly, fpipe);
+                        if (NoPlan(r)) { kept.Add(item.Requirement.Id); continue; }
+                        batch.Results[i] = r;
+                        replaced.Add(item.Requirement.Id);
+                    }
+                }
+            }
+            catch (BudgetExceededException e) { return e.Message; }
+            catch (LlmCallException e) { return "대체 모델 호출 실패: " + e.Message; }
+            finally
+            {
+                note = "대체 모델 " + fp.Name + ": 바꿈 " + (replaced.Count == 0 ? "없음" : string.Join(", ", replaced))
+                    + (kept.Count == 0 ? "" : ", 대체도 실패 " + string.Join(", ", kept));
+            }
+            return null;
+        }
+
+        private static bool NoPlan(RequirementResult r) => r.Plan == null || r.Plan.Cases.Count == 0;
 
         /// <summary>
         /// 실행 결과로 고치기. failures 파일은 {"FR-X-001": {"0": "실패 메시지", ...}} 모양(키는 TC 순서).
@@ -298,7 +354,7 @@ namespace Testing.Shared.Generator.Cli
         }
 
         private static void WriteOutputs(ModelProfile p, ModelConfig cfg, GenerationInputs inputs, BatchResult batch, RunLedger ledger,
-            string outDir, string stopped, CommandEnvironment env, TimeSpan elapsed = default(TimeSpan))
+            string outDir, string stopped, CommandEnvironment env, TimeSpan elapsed = default(TimeSpan), string fallbackNote = null)
         {
             var units = new List<RenderUnit>();
             foreach (var r in batch.Results)
@@ -320,6 +376,7 @@ namespace Testing.Shared.Generator.Cli
             var md = new StringBuilder();
             md.Append("# 생성 결과 ").Append(p.Name).Append("\n\n회사 ").Append(p.Label).Append(", 모델 ").Append(p.Model).Append("\n\n");
             if (stopped != null) md.Append("중단됨: ").Append(stopped).Append("\n\n");
+            if (fallbackNote != null) md.Append(fallbackNote).Append("\n\n");
             md.Append("| 요구사항 | 1단계 | 시도 | 2단계 | 시도 | 근거 불일치 | 없는 이름 |\n|---|---|---|---|---|---|---|\n");
             foreach (var r in batch.Results)
             {

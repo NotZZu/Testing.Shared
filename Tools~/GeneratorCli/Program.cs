@@ -12,7 +12,7 @@ namespace Testing.Shared.Generator.Cli
 @"사용법
   doctor   --models <models.json> [--profile a,b]
   estimate --models <models.json> --data <입력 폴더> [--reqs 아이디,...] [--profile a,b] [--think 1]
-  generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...]
+  generate --models <models.json> --data <입력 폴더> --profile <이름> [--reqs 아이디,...] [--fallback <이름>]
            [--granularity requirement|module|all] [--out out] [--budget-krw 3000] [--retries 2]
            [--allow-unpriced true] [--knowledge <참고 지식 파일>]
            [--evidence-ref true] [--plan-per-case true] [--reasoning true] [--structured true|false] [--seam-hints true] [--retry-temperature 0.3]
@@ -106,6 +106,7 @@ namespace Testing.Shared.Generator.Cli
                         if (o.TryGetValue("reasoning", out var rs)) opt.Reasoning = rs == "true";
                         if (o.TryGetValue("structured", out var st)) opt.Structured = st == "true";
                         if (o.TryGetValue("seam-hints", out var sh)) opt.SeamHints = sh == "true";
+                        if (o.TryGetValue("fallback", out var fbp)) opt.FallbackProfile = fbp;
                         if (o.TryGetValue("retry-temperature", out var rt)) opt.RetryTemperature = double.Parse(rt, System.Globalization.CultureInfo.InvariantCulture);
                         if (cmd == "repair") return Commands.Repair(cfg, inputs, opt, Require(o, "plans"), Require(o, "failures"), env);
                         return Commands.Generate(cfg, inputs, opt, env);
