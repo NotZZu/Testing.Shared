@@ -567,9 +567,24 @@ namespace Testing.Shared.Generator
             if (injectField != null && step.Value != null)
             {
                 var problem = TypeMismatch(injectField.Type, step.Value, vars, catalog);
-                if (problem != null) result.Add(path + ".value", step.Field + " 는 " + injectField.Type + " 형식이다. " + problem);
+                if (problem != null) result.Add(path + ".value", step.Field + " 는 " + injectField.Type + " 형식이다. " + problem + FitHint(injectField.Type, vars, catalog));
             }
             return step;
+        }
+
+        /// <summary>
+        /// 형식이 안 맞는 자리에 넣을 수 있는 것을 알려 준다: 이미 만든 그 형식의 변수, 없으면 만들 수 있는 그 형식(또는 하위 형식)의 create 모양.
+        /// v63: 평가 묶음(e2) 계획 실패 5건 중 3건이 비공개 필드에 다른 형식 값을 넣은 것이었고, 오류 문구가 무엇을 넣어야 하는지는 알려 주지 않았다.
+        /// </summary>
+        private static string FitHint(string type, Dictionary<string, Var> vars, ApiCatalog catalog)
+        {
+            var t = (type ?? "").Trim();
+            if (catalog == null || !catalog.Has(t)) return "";
+            var ok = vars.Where(kv => kv.Value.Kind == "object" && kv.Value.ClassName != null && catalog.IsKindOf(kv.Value.ClassName, t)).Select(kv => kv.Key).ToList();
+            if (ok.Count > 0) return ". 넣을 수 있는 변수: " + string.Join(", ", ok.Take(4).Select(v => "{\"ref\":\"" + v + "\"}"));
+            var make = catalog.Classes.Where(k => k.IsCreatable && catalog.IsKindOf(k.Name, t)).Select(k => k.Name).Take(3).ToList();
+            if (make.Count > 0) return ". " + t + " 변수가 아직 없다. 먼저 " + string.Join(" 또는 ", make.Select(m => "{\"op\":\"create\",\"as\":\"" + Schemas.VarBase(m) + "\",\"type\":\"" + m + "\"}")) + " 로 만든 뒤 그 변수를 넣는다";
+            return "";
         }
 
         private static readonly HashSet<string> NumericTypes = new HashSet<string> { "float", "int", "double", "long", "short", "byte", "uint" };
@@ -665,7 +680,7 @@ namespace Testing.Shared.Generator
                 var words = pars[i].Split('=')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
                 if (words.Count < 2 || words[0] == "out" || words[0] == "ref" || words[0] == "in") continue;
                 var problem = step.Args[i] != null ? TypeMismatch(words[0], step.Args[i], vars, catalog) : null;
-                if (problem != null) result.Add(path + ".args[" + i + "]", "매개변수 " + words[1] + " 는 " + words[0] + " 형식이다. " + problem);
+                if (problem != null) result.Add(path + ".args[" + i + "]", "매개변수 " + words[1] + " 는 " + words[0] + " 형식이다. " + problem + FitHint(words[0], vars, catalog));
             }
         }
 

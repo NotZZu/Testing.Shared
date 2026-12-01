@@ -23,7 +23,7 @@ namespace Testing.Shared.Generator.Tests
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
                 { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
-    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" } ] },
+    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""],
     ""members"": [ { ""name"": ""Reading"", ""memberKind"": ""property"", ""signature"": ""GaugeReading {get}"", ""visibility"": ""public"" } ] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
@@ -65,6 +65,19 @@ namespace Testing.Shared.Generator.Tests
             var text = r.ToFeedback();
             Assert.That(text, Does.Contain("Mode 에 Blink 값이 없다"));
             Assert.That(text, Does.Contain("Dim"));
+        }
+
+        [Test]
+        public void 다른_형식_객체를_필드에_넣으면_넣을_수_있는_변수나_만들_모양을_알려_준다()
+        {
+            const string preset = @"{ ""op"": ""create"", ""as"": ""p"", ""type"": ""Preset"" }";
+            const string g = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
+            var none = Validate(Plan(CreateDial, g, preset, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""p"" } }", AwakeDial, ExpectValue));
+            Assert.That(none.ToFeedback(), Does.Contain("Preset 객체는 Lamp 가 아니다"));
+            Assert.That(none.ToFeedback(), Does.Contain("\"type\":\"Lamp\""));
+            const string lamp = @"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"" }";
+            var have = Validate(Plan(CreateDial, g, preset, lamp, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""p"" } }", AwakeDial, ExpectValue));
+            Assert.That(have.ToFeedback(), Does.Contain("넣을 수 있는 변수: {\"ref\":\"lamp\"}"));
         }
 
         [Test]
