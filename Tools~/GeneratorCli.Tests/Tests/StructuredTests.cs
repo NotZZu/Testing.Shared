@@ -272,5 +272,18 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(GenerationPipeline.SameSteps(same, prev), Is.True);
             Assert.That(GenerationPipeline.SameSteps(diff, prev), Is.False);
         }
+
+        [Test]
+        public void 같은_참거짓_확인을_equal_로_바꿔도_같은_단계로_본다()
+        {
+            var failed = (Dictionary<string, object>)Json.Parse(@"{""name"":""T"",""steps"":[{""op"":""create"",""as"":""h"",""type"":""PlayerHands""},
+                {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""false"",""evidence"":""a""}]}");
+            var again = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""name"":""T"",""steps"":[{""op"":""create"",""as"":""h"",""type"":""PlayerHands""},
+                {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""equal"",""expected"":false,""evidence"":""b""}]}]}");
+            Assert.That(GenerationPipeline.SameSteps(again, failed), Is.True);
+            var changed = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""name"":""T"",""steps"":[{""op"":""create"",""as"":""h"",""type"":""PlayerHands""},
+                {""op"":""expect"",""actual"":{""target"":""h"",""member"":""IsEmpty""},""is"":""equal"",""expected"":true}]}]}");
+            Assert.That(GenerationPipeline.SameSteps(changed, failed), Is.False);
+        }
     }
 }

@@ -585,9 +585,23 @@ namespace Testing.Shared.Generator
         {
             if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) return null;
             var copy = steps.Select(x => x is Dictionary<string, object> d
-                ? (object)d.Where(kv => !IgnoredStepKeys.Contains(kv.Key)).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value)
+                ? (object)CanonicalBool(d.Where(kv => !IgnoredStepKeys.Contains(kv.Key)).OrderBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary(kv => kv.Key, kv => kv.Value))
                 : x).ToList();
             return Json.ReSerialize(copy);
+        }
+
+        /// <summary>
+        /// 같은 참거짓 확인을 다르게 쓴 것을 하나로 맞춘다: {"is":"equal","expected":false} 는 {"is":"false"} 와 같다.
+        /// v59: 약한 시험 repair 에서 INT-007 이 is:"false" 를 equal false 로 바꿔 같은 단언을 다시 낸 것을 같은 단계로 보려고 넣었다.
+        /// </summary>
+        private static Dictionary<string, object> CanonicalBool(Dictionary<string, object> d)
+        {
+            if (d.TryGetValue("is", out var iv) && iv as string == "equal" && d.TryGetValue("expected", out var ev) && ev is bool b)
+            {
+                d["is"] = b ? "true" : "false";
+                d.Remove("expected");
+            }
+            return d;
         }
 
         /// <summary>진입점 메서드마다 그 메서드를 부르는 단계의 모양. 공개 여부와 static 에 맞춰 call 이나 invokePrivate 를 고른다.</summary>
