@@ -114,7 +114,7 @@ namespace Testing.Shared.Generator.Cli
         /// 이미 만들어 둔 1단계·2단계 JSON(<아이디>.design.json, <아이디>.plan.json)을 검증하고 시험 코드로 바꾼다. 모델을 부르지 않는다.
         /// 사람이나 다른 도구가 쓴 계획도 같은 검증기와 같은 렌더러를 거치게 하려는 명령이다.
         /// </summary>
-        public static int Render(GenerationInputs inputs, string plansDir, string outFile, string className, string modelTag, CommandEnvironment env)
+        public static int Render(GenerationInputs inputs, string plansDir, string outFile, string className, string modelTag, CommandEnvironment env, bool twin = false)
         {
             var ids = Directory.GetFiles(plansDir, "*.plan.json").Select(f => Path.GetFileName(f).Replace(".plan.json", "")).OrderBy(x => x, StringComparer.Ordinal).ToList();
             var items = inputs.Items(ids).ToDictionary(i => i.Requirement.Id);
@@ -150,6 +150,16 @@ namespace Testing.Shared.Generator.Cli
                 var source = NUnitRenderer.RenderFile(className, units, inputs.Catalog,
                     new RenderOptions { ModelTag = modelTag, ExtraUsings = inputs.ExtraUsings, ExcludeUsings = inputs.ExcludeUsings });
                 File.WriteAllText(outFile, source, new UTF8Encoding(false));
+                if (twin)
+                {
+                    // 약한 시험 탐지: 행동 단계를 뺀 쌍둥이를 따로 렌더. 원본과 쌍둥이가 둘 다 통과하면 약한 시험 의심.
+                    var twins = units.Select(u => new RenderUnit { Plan = PlanTwin.WithoutAction(u.Plan), Design = u.Design }).Where(u => u.Plan.Cases.Count > 0).ToList();
+                    var twinFile = Path.Combine(Path.GetDirectoryName(outFile) ?? "", Path.GetFileNameWithoutExtension(outFile) + PlanTwin.Suffix + ".cs");
+                    if (twins.Count > 0)
+                        File.WriteAllText(twinFile, NUnitRenderer.RenderFile(className + PlanTwin.Suffix, twins, inputs.Catalog,
+                            new RenderOptions { ModelTag = modelTag + ", 행동 뺀 쌍둥이", ExtraUsings = inputs.ExtraUsings, ExcludeUsings = inputs.ExcludeUsings }), new UTF8Encoding(false));
+                    env.Out.WriteLine("쌍둥이 " + twins.Sum(u => u.Plan.Cases.Count) + "개");
+                }
             }
 
             var md = new StringBuilder();

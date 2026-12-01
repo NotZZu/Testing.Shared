@@ -371,6 +371,31 @@ namespace Testing.Shared.Generator.Tests
             Directory.Delete(outDir, true);
         }
 
+        [Test]
+        public void 쌍둥이는_첫_확인_앞의_행동만_뺀다()
+        {
+            var pc = new PlanCase { Name = "T", Steps = new List<PlanStep> {
+                new PlanStep { Op = "create", As = "a", Type = "X" },
+                new PlanStep { Op = "call", Target = "a", Method = "Init" },
+                new PlanStep { Op = "assume", ActualTarget = "a", ActualMember = "Ready", Is = "true" },
+                new PlanStep { Op = "call", Target = "a", Method = "Hold" },
+                new PlanStep { Op = "measureDt", As = "dt" },
+                new PlanStep { Op = "invokePrivate", Target = "a", Method = "Update" },
+                new PlanStep { Op = "expect", ActualTarget = "a", ActualMember = "Life", Is = "equal" } } };
+            var t = PlanTwin.WithoutAction(pc);
+            Assert.That(t.Name, Is.EqualTo("T_NoAct"));
+            Assert.That(t.Steps.Select(s => s.Op + (s.Method ?? "")).ToList(), Is.EqualTo(new[] { "create", "callInit", "assume", "measureDt", "expect" }));
+
+            var noAct = new PlanCase { Name = "U", Steps = new List<PlanStep> { new PlanStep { Op = "create", As = "a" }, new PlanStep { Op = "expect", ActualTarget = "a" } } };
+            Assert.That(PlanTwin.WithoutAction(noAct), Is.Null);
+
+            var usesResult = new PlanCase { Name = "V", Steps = new List<PlanStep> {
+                new PlanStep { Op = "create", As = "a" },
+                new PlanStep { Op = "call", Target = "a", Method = "Get", As = "r" },
+                new PlanStep { Op = "expect", ActualTarget = "r", ActualMember = "X" } } };
+            Assert.That(PlanTwin.WithoutAction(usesResult), Is.Null);
+        }
+
         /// <summary>주 모델이 2단계를 못 넘긴 요구사항만 대체 모델이 처음부터 다시 만든다.</summary>
         [Test]
         public void generate_대체_모델은_계획이_없는_요구사항만_다시_처리()

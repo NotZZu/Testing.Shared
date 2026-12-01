@@ -63,7 +63,7 @@ namespace Testing.Shared.Generator.Cli
                     var className = o.TryGetValue("class", out var cn) ? cn : Path.GetFileNameWithoutExtension(outFile);
                     var tag = o.TryGetValue("model-tag", out var mt) ? mt : "";
                     NUnitRenderer.AssumeAsAssert = o.TryGetValue("assume-as-assert", out var aa) && aa == "true";
-                    return Commands.Render(rinputs, Require(o, "plans"), outFile, className, tag, new CommandEnvironment());
+                    return Commands.Render(rinputs, Require(o, "plans"), outFile, className, tag, new CommandEnvironment(), o.TryGetValue("twin", out var tw) && tw == "true");
                 }
                 if (!o.TryGetValue("models", out var modelsPath)) { Console.WriteLine("--models 필요\n" + Usage); return 2; }
 
