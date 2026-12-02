@@ -17,13 +17,16 @@ namespace Testing.Shared.Generator
         {
             var first = pc.Steps.FindIndex(s => s.Op == "expect" || s.Op == "expectLog");
             if (first < 0) return null;
+            // 첫 확인 바로 앞의 행동 하나만 뺀다. 연달아 있는 호출을 모두 빼면 준비 호출(Hold 등)까지 빠져,
+            // 준비가 사라진 탓에 쌍둥이가 실패해 약한 시험을 놓친다(v67: INT-007 에서 Hold 까지 빠져 약한 시험이 강한 시험으로 판정됨).
             var remove = new List<int>();
             for (var i = first - 1; i >= 0; i--)
             {
                 var op = pc.Steps[i].Op;
-                if (op == "measureDt") continue;       // assume 앞은 준비 단계라 거기서 멈춘다
+                if (op == "measureDt") continue;
                 if (op != "call" && op != "invokePrivate") break;
                 remove.Add(i);
+                break;
             }
             if (remove.Count == 0) return null;
             var names = remove.Select(i => pc.Steps[i].As).Where(a => !string.IsNullOrEmpty(a)).ToList();

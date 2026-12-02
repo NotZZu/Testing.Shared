@@ -384,7 +384,7 @@ namespace Testing.Shared.Generator.Tests
                 new PlanStep { Op = "expect", ActualTarget = "a", ActualMember = "Life", Is = "equal" } } };
             var t = PlanTwin.WithoutAction(pc);
             Assert.That(t.Name, Is.EqualTo("T_NoAct"));
-            Assert.That(t.Steps.Select(s => s.Op + (s.Method ?? "")).ToList(), Is.EqualTo(new[] { "create", "callInit", "assume", "measureDt", "expect" }));
+            Assert.That(t.Steps.Select(s => s.Op + (s.Method ?? "")).ToList(), Is.EqualTo(new[] { "create", "callInit", "assume", "callHold", "measureDt", "expect" }), "바로 앞 행동(Update)만 뺀다");
 
             var noAct = new PlanCase { Name = "U", Steps = new List<PlanStep> { new PlanStep { Op = "create", As = "a" }, new PlanStep { Op = "expect", ActualTarget = "a" } } };
             Assert.That(PlanTwin.WithoutAction(noAct), Is.Null);
