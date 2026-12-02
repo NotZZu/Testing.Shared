@@ -285,6 +285,77 @@ namespace Testing.Shared.Generator
             }
         }
 
+        /// <summary>
+        /// 객체가 와야 할 자리(메서드 인자, 주입 필드)에 열거형 값을 넣었으면, 그 자리 형식(또는 만들 수 있는 하위 형식) 객체를 만들어 넣는다.
+        /// 같은 열거형 멤버를 가진 하위 형식을 먼저 고른다(IngredientType 이면 Type 멤버가 있는 IngredientItem). 이미 그 형식 변수가 있으면 그것을 쓴다.
+        /// v66: v64 21건 재시도 사유에서 "IngredientType 열거형 값을 넣을 수 없다"(IngredientItem 인자, Carryable 필드)가 32회로 가장 많았고,
+        /// 오류 문구로 넣을 변수를 알려 준 v63 은 효과가 없었다. 모델은 재료를 객체가 아니라 종류 값으로 생각한다.
+        /// </summary>
+        public static void EnumArgsToObjects(object parsed, ApiCatalog catalog)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var types = new Dictionary<string, string>();
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var step = steps[i] as Dictionary<string, object>;
+                    if (step == null) continue;
+                    var op = step.TryGetValue("op", out var o) ? o as string : null;
+                    var slots = new List<KeyValuePair<string, Action<object>>>();   // (자리 형식, 값 바꾸기)
+                    if (op == "call" || op == "invokePrivate")
+                    {
+                        var m = CalledMember(step, types, catalog);
+                        if (m?.Signature != null && step.TryGetValue("args", out var av) && av is List<object> args)
+                        {
+                            var inner = m.Signature.Contains("(") ? m.Signature.Substring(m.Signature.IndexOf('(') + 1).TrimEnd(')', ' ') : "";
+                            var pars = inner.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim().Split('=')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)).ToList();
+                            for (var k = 0; k < args.Count && k < pars.Count; k++)
+                            {
+                                if (pars[k].Length < 2) continue;
+                                var idx = k;
+                                slots.Add(new KeyValuePair<string, Action<object>>(pars[k][0] + "|" + Json.ReSerialize(args[k]), v => args[idx] = v));
+                            }
+                        }
+                    }
+                    else if (op == "setField" && step.TryGetValue("target", out var tg) && tg is string tgs && types.TryGetValue(tgs, out var tcls)
+                             && step.TryGetValue("field", out var fv) && fv is string fs && step.TryGetValue("value", out var val))
+                    {
+                        var f = catalog.FindInjectField(tcls, fs);
+                        if (f?.Type != null) slots.Add(new KeyValuePair<string, Action<object>>(f.Type + "|" + Json.ReSerialize(val), v => step["value"] = v));
+                    }
+                    foreach (var slot in slots)
+                    {
+                        var bar = slot.Key.IndexOf('|');
+                        var need = slot.Key.Substring(0, bar).Trim();
+                        if (!catalog.Has(need)) continue;
+                        var value = Json.Parse(slot.Key.Substring(bar + 1)) as Dictionary<string, object>;
+                        if (value == null || !(value.TryGetValue("enum", out var en) && en is string enumType)) continue;
+                        var kinds = catalog.Classes.Where(k => k.IsCreatable && catalog.IsKindOf(k.Name, need)).ToList();
+                        if (kinds.Count == 0) continue;
+                        var pick = kinds.FirstOrDefault(k => k.Members.Any(mm => (mm.Signature ?? "").Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == enumType)) ?? kinds[0];
+                        var existing = types.FirstOrDefault(kv => kv.Value == pick.Name).Key;
+                        if (existing == null)
+                        {
+                            var name = VarBase(pick.Name);
+                            var n = 2;
+                            while (types.ContainsKey(name)) name = VarBase(pick.Name) + n++;
+                            steps.Insert(i, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", pick.Name } });
+                            types[name] = pick.Name;
+                            existing = name;
+                            i++;
+                        }
+                        slot.Value(new Dictionary<string, object> { { "ref", existing } });
+                    }
+                    if (op == "create" && step.TryGetValue("as", out var a) && a is string an && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                }
+            }
+        }
+
+        private static string VarBase(string className) => Schemas.VarBase(className);
+
         public static void DropVoidResults(object parsed, ApiCatalog catalog)
         {
             var root = parsed as Dictionary<string, object>;

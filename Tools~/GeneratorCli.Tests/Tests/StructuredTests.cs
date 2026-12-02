@@ -305,5 +305,22 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(steps[3].ContainsKey("as"), Is.False);
             Assert.That((List<object>)steps[3]["args"], Is.Empty);
         }
+
+        [Test]
+        public void 객체_자리에_넣은_열거형_값은_그_형식_객체를_만들어_넣는다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""steps"":[
+                {""op"":""create"",""as"":""plateItem"",""type"":""PlateItem""},
+                {""op"":""create"",""as"":""thrownItem"",""type"":""ThrownItem""},
+                {""op"":""call"",""target"":""plateItem"",""method"":""TryAdd"",""args"":[{""enum"":""IngredientType"",""name"":""Tomato""}]},
+                {""op"":""setField"",""target"":""thrownItem"",""field"":""_item"",""value"":{""enum"":""IngredientType"",""name"":""Cheese""}}]}]}");
+            ResponseNormalizer.EnumArgsToObjects(w, Fx.Catalog);
+            var steps = ((List<object>)((Dictionary<string, object>)((List<object>)w["cases"])[0])["steps"]).Cast<Dictionary<string, object>>().ToList();
+            Assert.That(steps[2]["op"], Is.EqualTo("create"));
+            Assert.That(steps[2]["type"], Is.EqualTo("IngredientItem"));
+            Assert.That(Json.ReSerialize(steps[3]["args"]), Does.Contain("\"ref\":\"ingredientItem\""));
+            Assert.That(Json.ReSerialize(steps[4]["value"]), Does.Contain("\"ref\":\"ingredientItem\""), "이미 만든 IngredientItem 을 다시 쓴다");
+            Assert.That(steps.Count, Is.EqualTo(5));
+        }
     }
 }
