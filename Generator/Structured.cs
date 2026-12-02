@@ -291,10 +291,11 @@ namespace Testing.Shared.Generator
         /// v66: v64 21건 재시도 사유에서 "IngredientType 열거형 값을 넣을 수 없다"(IngredientItem 인자, Carryable 필드)가 32회로 가장 많았고,
         /// 오류 문구로 넣을 변수를 알려 준 v63 은 효과가 없었다. 모델은 재료를 객체가 아니라 종류 값으로 생각한다.
         /// </summary>
-        public static void EnumArgsToObjects(object parsed, ApiCatalog catalog)
+        public static List<string> EnumArgsToObjects(object parsed, ApiCatalog catalog)
         {
+            var made = new List<string>();
             var root = parsed as Dictionary<string, object>;
-            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return made;
             foreach (var c in cases.OfType<Dictionary<string, object>>())
             {
                 if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
@@ -332,10 +333,15 @@ namespace Testing.Shared.Generator
                         var need = slot.Key.Substring(0, bar).Trim();
                         if (!catalog.Has(need)) continue;
                         var value = Json.Parse(slot.Key.Substring(bar + 1)) as Dictionary<string, object>;
-                        if (value == null || !(value.TryGetValue("enum", out var en) && en is string enumType)) continue;
+                        if (value == null) continue;
+                        string enumType = null;
+                        if (value.TryGetValue("enum", out var en) && en is string ens) enumType = ens;
+                        // 다른 형식의 객체 변수를 넣은 경우(ThrownItem 을 Carryable 자리에)도 같은 방법으로 바꾼다
+                        else if (!(value.TryGetValue("ref", out var rv) && rv is string rvs && !value.ContainsKey("member")
+                                   && types.TryGetValue(rvs, out var rcls) && !catalog.IsKindOf(rcls, need))) continue;
                         var kinds = catalog.Classes.Where(k => k.IsCreatable && catalog.IsKindOf(k.Name, need)).ToList();
                         if (kinds.Count == 0) continue;
-                        var pick = kinds.FirstOrDefault(k => k.Members.Any(mm => (mm.Signature ?? "").Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == enumType)) ?? kinds[0];
+                        var pick = (enumType == null ? null : kinds.FirstOrDefault(k => k.Members.Any(mm => (mm.Signature ?? "").Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() == enumType))) ?? kinds[0];
                         var existing = types.FirstOrDefault(kv => kv.Value == pick.Name).Key;
                         if (existing == null)
                         {
@@ -345,6 +351,7 @@ namespace Testing.Shared.Generator
                             steps.Insert(i, new Dictionary<string, object> { { "op", "create" }, { "as", name }, { "type", pick.Name } });
                             types[name] = pick.Name;
                             existing = name;
+                            made.Add(pick.Name);
                             i++;
                         }
                         slot.Value(new Dictionary<string, object> { { "ref", existing } });
@@ -352,6 +359,7 @@ namespace Testing.Shared.Generator
                     if (op == "create" && step.TryGetValue("as", out var a) && a is string an && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
                 }
             }
+            return made;
         }
 
         private static string VarBase(string className) => Schemas.VarBase(className);

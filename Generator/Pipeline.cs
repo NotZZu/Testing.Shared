@@ -225,8 +225,8 @@ namespace Testing.Shared.Generator
                     if (wrapped == null) return pre;
                     ResponseNormalizer.DeclareMissingObjects(wrapped, catalog, classes);
                     ResponseNormalizer.DropDuplicateCreates(wrapped);
-                    ResponseNormalizer.EnumArgsToObjects(wrapped, catalog);
-                    ResponseNormalizer.EnsureInitCalls(wrapped, catalog, classes);
+                    var made = ResponseNormalizer.EnumArgsToObjects(wrapped, catalog);
+                    ResponseNormalizer.EnsureInitCalls(wrapped, catalog, made.Count == 0 ? classes : classes.Concat(made).Distinct().ToList());
                     ResponseNormalizer.FixEnumStrings(wrapped, catalog);
                     ResponseNormalizer.FixVariableStrings(wrapped);
                     ResponseNormalizer.RenameShadowedResults(wrapped);

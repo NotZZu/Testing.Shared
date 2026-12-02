@@ -322,5 +322,18 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(Json.ReSerialize(steps[4]["value"]), Does.Contain("\"ref\":\"ingredientItem\""), "이미 만든 IngredientItem 을 다시 쓴다");
             Assert.That(steps.Count, Is.EqualTo(5));
         }
+
+        [Test]
+        public void 다른_형식_객체를_객체_자리에_넣으면_맞는_형식_객체로_바꾼다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""steps"":[
+                {""op"":""create"",""as"":""thrownItem"",""type"":""ThrownItem""},
+                {""op"":""setField"",""target"":""thrownItem"",""field"":""_item"",""value"":{""ref"":""thrownItem""}}]}]}");
+            var made = ResponseNormalizer.EnumArgsToObjects(w, Fx.Catalog);
+            var steps = ((List<object>)((Dictionary<string, object>)((List<object>)w["cases"])[0])["steps"]).Cast<Dictionary<string, object>>().ToList();
+            Assert.That(made.Count, Is.EqualTo(1));
+            Assert.That(steps[1]["op"], Is.EqualTo("create"));
+            Assert.That(Json.ReSerialize(steps[2]["value"]), Does.Not.Contain("\"thrownItem\""));
+        }
     }
 }
