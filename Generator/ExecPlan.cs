@@ -605,7 +605,9 @@ namespace Testing.Shared.Generator
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다. " + t + " 자리에는 " + t + " 를 구현한 객체 변수를 그대로 넣는다"
                                 + (catalog.IsKindOf(mv.ClassName, t) ? ": {\"ref\":\"" + value.RefName + "\"}" : "");
                         // 클래스 자리에 컬렉션이나 값 형식 멤버를 넘기면 컴파일되지 않는다
-                        if (catalog.Has(t) && !catalog.Has(mt) && mt != t && (mt.Contains("<") || mt.Contains("[") || memberNumeric || mt == "bool" || mt == "string" || mt == "Vector3"))
+                        // v64: 열거형 멤버(IngredientDefinition.Type)를 클래스 자리에 넘긴 계획이 검증을 통과해 생성 파일 전체가 컴파일 오류로 멈췄다
+                        if (catalog.Has(t) && !catalog.Has(mt) && mt != t && (mt.Contains("<") || mt.Contains("[") || memberNumeric || mt == "bool" || mt == "string" || mt == "Vector3"
+                            || catalog.EnumTypeNames.Contains(mt)))
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다. " + t + " 가 필요하다";
                         return null;
                     }

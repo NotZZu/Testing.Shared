@@ -23,7 +23,7 @@ namespace Testing.Shared.Generator.Tests
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
                 { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
-    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" } ] },
+    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""],
     ""members"": [ { ""name"": ""Reading"", ""memberKind"": ""property"", ""signature"": ""GaugeReading {get}"", ""visibility"": ""public"" } ] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
@@ -65,6 +65,14 @@ namespace Testing.Shared.Generator.Tests
             var text = r.ToFeedback();
             Assert.That(text, Does.Contain("Mode 에 Blink 값이 없다"));
             Assert.That(text, Does.Contain("Dim"));
+        }
+
+        [Test]
+        public void 열거형_멤버를_클래스_자리에_넣으면_거부한다()
+        {
+            const string g = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
+            var bad = Validate(Plan(CreateDial, g, EnumPreset("Dim"), @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""p"", ""member"": ""Mode"" } }", AwakeDial, ExpectValue));
+            Assert.That(bad.ToFeedback(), Does.Contain("Preset.Mode 는 Mode 형식이다"));
         }
 
         [Test]
