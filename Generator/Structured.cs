@@ -352,6 +352,10 @@ namespace Testing.Shared.Generator
                             types[name] = pick.Name;
                             existing = name;
                             made.Add(pick.Name);
+                            // 초기화 호출(EnsureInitCalls)이 필요한 인자 형식도 만들 수 있게 알린다(IngredientItem.Initialize(IngredientDefinition))
+                            foreach (var init in catalog.InitMethodsOf(pick.Name))
+                                foreach (var pt in RequiredParamTypes(catalog.FindMember(pick.Name, init)?.Signature) ?? new List<string>())
+                                    made.Add(pt);
                             i++;
                         }
                         slot.Value(new Dictionary<string, object> { { "ref", existing } });

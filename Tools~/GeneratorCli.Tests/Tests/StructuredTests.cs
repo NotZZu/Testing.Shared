@@ -331,7 +331,7 @@ namespace Testing.Shared.Generator.Tests
                 {""op"":""setField"",""target"":""thrownItem"",""field"":""_item"",""value"":{""ref"":""thrownItem""}}]}]}");
             var made = ResponseNormalizer.EnumArgsToObjects(w, Fx.Catalog);
             var steps = ((List<object>)((Dictionary<string, object>)((List<object>)w["cases"])[0])["steps"]).Cast<Dictionary<string, object>>().ToList();
-            Assert.That(made.Count, Is.EqualTo(1));
+            Assert.That(made, Does.Contain("IngredientItem").And.Contain("IngredientDefinition"));
             Assert.That(steps[1]["op"], Is.EqualTo("create"));
             Assert.That(Json.ReSerialize(steps[2]["value"]), Does.Not.Contain("\"thrownItem\""));
         }
