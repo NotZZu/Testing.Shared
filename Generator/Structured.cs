@@ -218,6 +218,73 @@ namespace Testing.Shared.Generator
         /// void 메서드 호출에 붙은 as(결과 변수)를 뗀다. 그 변수를 뒤에서 쓰지 않을 때만 뗀다(쓰면 검증기가 알린다).
         /// 그대로 두면 'var result = void 호출' 이 되어 컴파일되지 않는다.
         /// </summary>
+        private static CatalogMember CalledMember(Dictionary<string, object> step, Dictionary<string, string> types, ApiCatalog catalog)
+        {
+            string cls = null;
+            if (step.TryGetValue("static", out var sv) && sv is bool sb && sb) cls = step.TryGetValue("type", out var st2) ? st2 as string : null;
+            else if (step.TryGetValue("target", out var tg) && tg is string tgs) types.TryGetValue(tgs, out cls);
+            var method = step.TryGetValue("method", out var mv) ? mv as string : null;
+            return cls != null && method != null ? catalog.FindMember(cls, method) : null;
+        }
+
+        private static bool ReturnsVoid(CatalogMember m)
+        {
+            var head = m.Signature.Split('(')[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            return head.Length >= 2 && head[head.Length - 2] == "void";
+        }
+
+        /// <summary>
+        /// 결과를 받지 않은 호출(as 없음) 뒤에서 정의되지 않은 result, result2 같은 이름을 쓰면, 바로 앞의 값을 돌려주는 호출이 그 이름으로 결과를 받게 한다.
+        /// 매개변수가 없는 메서드에 인자를 주면(예: Update(dt)) 인자를 지운다.
+        /// v64: 오늘 실행한 생성들의 재시도 사유 중 "정의되지 않은 변수다: result2"(68회)와 "Update 의 매개변수는 0개다"(50회)가 두 번째, 세 번째로 많았다.
+        /// </summary>
+        public static void BindResultsAndDropExtraArgs(object parsed, ApiCatalog catalog)
+        {
+            var root = parsed as Dictionary<string, object>;
+            if (root == null || catalog == null || !(root.TryGetValue("cases", out var cs) && cs is List<object> cases)) return;
+            foreach (var c in cases.OfType<Dictionary<string, object>>())
+            {
+                if (!(c.TryGetValue("steps", out var st) && st is List<object> steps)) continue;
+                var types = new Dictionary<string, string>();
+                var defined = new HashSet<string>();
+                var list = steps.OfType<Dictionary<string, object>>().ToList();
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var step = list[i];
+                    var op = step.TryGetValue("op", out var o) ? o as string : null;
+                    if (op == "call" || op == "invokePrivate")
+                    {
+                        var m = CalledMember(step, types, catalog);
+                        if (m?.Signature != null && m.Signature.Contains("()") && step.TryGetValue("args", out var av) && av is List<object> al && al.Count > 0)
+                            step["args"] = new List<object>();
+                    }
+                    var used = new List<string>();
+                    CollectNames(step, used, top: true);
+                    foreach (var name in used.Distinct())
+                    {
+                        if (defined.Contains(name) || !System.Text.RegularExpressions.Regex.IsMatch(name, "^result[0-9]*$")) continue;
+                        for (var j = i - 1; j >= 0; j--)
+                        {
+                            var p = list[j];
+                            var pop = p.TryGetValue("op", out var po) ? po as string : null;
+                            if (pop != "call" && pop != "invokePrivate") continue;
+                            if (p.ContainsKey("as")) break;
+                            var pm = CalledMember(p, types, catalog);
+                            if (pm?.Signature == null || ReturnsVoid(pm)) continue;
+                            p["as"] = name;
+                            defined.Add(name);
+                            break;
+                        }
+                    }
+                    if (step.TryGetValue("as", out var a) && a is string an)
+                    {
+                        defined.Add(an);
+                        if (op == "create" && step.TryGetValue("type", out var t) && t is string tn) types[an] = tn;
+                    }
+                }
+            }
+        }
+
         public static void DropVoidResults(object parsed, ApiCatalog catalog)
         {
             var root = parsed as Dictionary<string, object>;

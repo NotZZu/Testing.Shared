@@ -230,6 +230,7 @@ namespace Testing.Shared.Generator
                     ResponseNormalizer.FixVariableStrings(wrapped);
                     ResponseNormalizer.RenameShadowedResults(wrapped);
                     ResponseNormalizer.FixPatterns(wrapped);
+                    ResponseNormalizer.BindResultsAndDropExtraArgs(wrapped, catalog);
                     ResponseNormalizer.DropVoidResults(wrapped, catalog);
                     ResponseNormalizer.AssumeTryCalls(wrapped, catalog);
                     if (initialFeedback != null) ResponseNormalizer.ExpectLogsSeenAtRuntime(wrapped, initialFeedback);

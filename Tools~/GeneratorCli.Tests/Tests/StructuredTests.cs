@@ -289,5 +289,21 @@ namespace Testing.Shared.Generator.Tests
             var def = (Dictionary<string, object>)steps[1];
             Assert.That(((Dictionary<string, object>)def["fields"])["Choppable"], Is.EqualTo(true));
         }
+
+        [Test]
+        public void 결과를_안_받은_호출_뒤의_정의되지_않은_result_는_그_호출에_묶고_인자_없는_메서드의_인자는_지운다()
+        {
+            var w = (Dictionary<string, object>)Json.Parse(@"{""cases"":[{""steps"":[
+                {""op"":""create"",""as"":""def"",""type"":""IngredientDefinition""},
+                {""op"":""create"",""as"":""t"",""type"":""ThrownItem""},
+                {""op"":""call"",""target"":""def"",""method"":""CanCook"",""args"":[{""enum"":""ProcessState"",""name"":""Raw""}]},
+                {""op"":""invokePrivate"",""target"":""t"",""method"":""Update"",""args"":[1]},
+                {""op"":""assume"",""actual"":{""target"":""result2""},""is"":""true""}]}]}");
+            ResponseNormalizer.BindResultsAndDropExtraArgs(w, Fx.Catalog);
+            var steps = ((List<object>)((Dictionary<string, object>)((List<object>)w["cases"])[0])["steps"]).Cast<Dictionary<string, object>>().ToList();
+            Assert.That(steps[2]["as"], Is.EqualTo("result2"), "Update 는 void 라 건너뛰고 CanCook 에 묶는다");
+            Assert.That(steps[3].ContainsKey("as"), Is.False);
+            Assert.That((List<object>)steps[3]["args"], Is.Empty);
+        }
     }
 }
