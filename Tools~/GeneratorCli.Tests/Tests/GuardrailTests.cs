@@ -21,7 +21,8 @@ namespace Testing.Shared.Generator.Tests
     ""members"": [ { ""name"": ""Value"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
                 { ""name"": ""Spin"", ""memberKind"": ""method"", ""signature"": ""void Spin()"", ""visibility"": ""public"" },
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
-                { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
+                { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true },
+                { ""name"": ""Advance"", ""memberKind"": ""method"", ""signature"": ""void Advance(float dt)"", ""visibility"": ""public"" } ],
     ""companions"": [""Gauge""],
     ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""],
@@ -73,6 +74,16 @@ namespace Testing.Shared.Generator.Tests
             const string g = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
             var bad = Validate(Plan(CreateDial, g, EnumPreset("Dim"), @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""p"", ""member"": ""Mode"" } }", AwakeDial, ExpectValue));
             Assert.That(bad.ToFeedback(), Does.Contain("Preset.Mode 는 Mode 형식이다"));
+        }
+
+        [Test]
+        public void 시간_매개변수에_다른_객체의_멤버_값을_넣으면_거부한다()
+        {
+            const string g = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
+            var bad = Validate(Plan(CreateDial, g, AwakeDial, @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Advance"", ""args"": [ { ""ref"": ""dial"", ""member"": ""Value"" } ] }", ExpectValue));
+            Assert.That(bad.ToFeedback(), Does.Contain("지나간 시간"));
+            var ok = Validate(Plan(CreateDial, g, AwakeDial, @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Advance"", ""args"": [ 0.1 ] }", ExpectValue));
+            Assert.That(ok.ToFeedback(), Does.Not.Contain("지나간 시간"));
         }
 
         [Test]

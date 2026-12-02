@@ -572,6 +572,13 @@ namespace Testing.Shared.Generator
             return step;
         }
 
+        /// <summary>
+        /// 시간 매개변수(float dt, deltaTime, deltaSeconds 등). v65: 평가 묶음에서 Move(float dt) 에 CurrentSpeed(처음엔 0)를 넘겨
+        /// 아무 일도 일어나지 않은 시험이 약한 시험이나 실패가 됐다(MOVE-001, MOVE-005).
+        /// </summary>
+        private static bool IsTimeParam(string type, string name) =>
+            (type == "float" || type == "double") && System.Text.RegularExpressions.Regex.IsMatch(name ?? "", "^(dt|deltaTime|deltaSeconds|delta|seconds|elapsed)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
         private static readonly HashSet<string> NumericTypes = new HashSet<string> { "float", "int", "double", "long", "short", "byte", "uint" };
 
         /// <summary>주입 값과 필드 형식이 분명히 맞지 않으면 그 설명을, 맞거나 판단할 수 없으면 null 을 돌려준다.</summary>
@@ -668,6 +675,8 @@ namespace Testing.Shared.Generator
                 if (words.Count < 2 || words[0] == "out" || words[0] == "ref" || words[0] == "in") continue;
                 var problem = step.Args[i] != null ? TypeMismatch(words[0], step.Args[i], vars, catalog) : null;
                 if (problem != null) result.Add(path + ".args[" + i + "]", "매개변수 " + words[1] + " 는 " + words[0] + " 형식이다. " + problem);
+                else if (step.Args[i] != null && IsTimeParam(words[0], words[1]) && (step.Args[i].RefMember != null || (step.Args[i].Kind == ValueKind.Number && step.Args[i].Number < 0)))
+                    result.Add(path + ".args[" + i + "]", "매개변수 " + words[1] + " 는 지나간 시간(초)이다. 다른 객체의 멤버 값이나 음수가 아니라 0 보다 큰 수(예: 0.1)나 measureDt 로 잰 변수를 넣는다");
             }
         }
 
