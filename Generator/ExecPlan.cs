@@ -622,15 +622,34 @@ namespace Testing.Shared.Generator
                     if (value.RefMember == null && vars.TryGetValue(value.RefName, out var ov) && ov.Kind == "object" && ov.ClassName != null
                         && catalog.Has(t) && !catalog.IsKindOf(ov.ClassName, t))
                         return ov.ClassName + " 객체는 " + t + " 가 아니다";
+                    // v68: 엔진 형식 자리(Transform 등)에 카탈로그 컴포넌트 객체를 그대로 넘긴 계획이 검증을 통과해 생성 파일 전체가 컴파일 오류로 멈췄다
+                    if (value.RefMember == null && vars.TryGetValue(value.RefName, out var ev) && ev.Kind == "object" && ev.ClassName != null
+                        && catalog.Has(ev.ClassName) && EngineValueTypes.Contains(t))
+                    {
+                        var same = catalog.Chain(ev.ClassName).SelectMany(k => k.Members)
+                            .Where(x => x.MemberKind != "method" && x.IsPublic && FirstTypeWord(x.Signature) == t)
+                            .Select(x => "{\"ref\":\"" + value.RefName + "\",\"member\":\"" + x.Name + "\"}").Distinct().ToList();
+                        return ev.ClassName + " 객체는 " + t + " 가 아니다"
+                            + (same.Count > 0 ? ". " + t + " 형식 멤버를 넣는다: " + string.Join(", ", same) : ". " + t + " 형식 값을 만들 수 없으면 이 호출을 쓰지 않는다");
+                    }
                     return null;
                 case ValueKind.Enum:
                     // 열거형 값은 같은 열거형 자리에만 넣는다(클래스, 숫자, 문자열 자리에 넣으면 실행 중 형 변환 오류)
                     if (t == value.EnumType || t.EndsWith("." + value.EnumType, StringComparison.Ordinal)) return null;
                     if (numeric || t == "bool" || t == "string" || t == "Vector3" || catalog.Has(t)) return value.EnumType + " 열거형 값을 넣을 수 없다";
+                    // v68: 다른 열거형 자리(ProcessState 자리에 IngredientType 값)도 컴파일되지 않는다
+                    if (catalog.EnumTypeNames.Any(e => t == e || t.EndsWith("." + e, StringComparison.Ordinal)))
+                        return value.EnumType + " 열거형 값을 넣을 수 없다. " + t + " 값을 넣는다";
                     return null;
                 default: return null;
             }
         }
+
+        /// <summary>카탈로그 컴포넌트 객체를 그대로 넘기면 컴파일되지 않는 엔진 형식.</summary>
+        private static readonly HashSet<string> EngineValueTypes = new HashSet<string> { "Transform", "GameObject", "Rigidbody", "Collider", "Renderer", "Camera", "Quaternion", "Vector2", "Color" };
+
+        private static string FirstTypeWord(string signature) =>
+            signature?.Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => !Modifiers.Contains(w));
 
         private static readonly HashSet<string> Modifiers = new HashSet<string> { "public", "private", "protected", "internal", "static", "virtual", "override", "abstract", "sealed", "new", "extern", "async" };
 

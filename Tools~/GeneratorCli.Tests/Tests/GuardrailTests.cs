@@ -14,12 +14,15 @@ namespace Testing.Shared.Generator.Tests
         // Dial: Awake 가 같은 오브젝트의 IGauge 를 요구한다. Gauge: IGauge 구현. Lamp: Bulb 를 RequireComponent 로 자동 부착.
         const string CatalogJson = @"{
   ""enums"": [ { ""name"": ""Mode"", ""namespace"": ""Demo.Core"", ""values"": [""Off"", ""Dim"", ""Full""] },
-               { ""name"": ""Unlisted"", ""namespace"": ""Demo.Core"" } ],
+               { ""name"": ""Unlisted"", ""namespace"": ""Demo.Core"" },
+               { ""name"": ""Shade"", ""namespace"": ""Demo.Core"", ""values"": [""Dark"", ""Light""] } ],
   ""classes"": [
   { ""class"": ""Dial"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
     ""lifecycle"": [""Awake""], ""needs"": [""IGauge""],
     ""members"": [ { ""name"": ""Value"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
                 { ""name"": ""Spin"", ""memberKind"": ""method"", ""signature"": ""void Spin()"", ""visibility"": ""public"" },
+                { ""name"": ""SetMode"", ""memberKind"": ""method"", ""signature"": ""void SetMode(Mode mode)"", ""visibility"": ""public"" },
+                { ""name"": ""Point"", ""memberKind"": ""method"", ""signature"": ""void Point(Transform anchor)"", ""visibility"": ""public"" },
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
                 { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
@@ -29,6 +32,7 @@ namespace Testing.Shared.Generator.Tests
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
     ""requires"": [""Bulb""], ""lifecycle"": [""Awake""],
     ""members"": [ { ""name"": ""Level"", ""memberKind"": ""property"", ""signature"": ""int"", ""visibility"": ""public"" },
+                { ""name"": ""Anchor"", ""memberKind"": ""property"", ""signature"": ""Transform {get}"", ""visibility"": ""public"" },
                 { ""name"": ""Lit"", ""memberKind"": ""property"", ""signature"": ""bool"", ""visibility"": ""public"",
                   ""needsState"": [ { ""describe"": ""전구가 끼워져 있어야 한다"", ""via"": [ { ""type"": ""Bulb"", ""method"": ""Screw"" } ] } ] } ] },
   { ""class"": ""Bulb"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""lifecycle"": [],
@@ -65,6 +69,27 @@ namespace Testing.Shared.Generator.Tests
             var text = r.ToFeedback();
             Assert.That(text, Does.Contain("Mode 에 Blink 값이 없다"));
             Assert.That(text, Does.Contain("Dim"));
+        }
+
+        [Test]
+        public void 다른_열거형_자리에_열거형_값을_넣으면_거부한다()
+        {
+            var bad = Validate(Plan(CreateDial, @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""SetMode"", ""args"": [ { ""enum"": ""Shade"", ""name"": ""Dark"" } ] }", ExpectValue));
+            Assert.That(bad.ToFeedback(), Does.Contain("Shade 열거형 값을 넣을 수 없다. Mode 값을 넣는다"));
+            var ok = Validate(Plan(CreateDial, @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""SetMode"", ""args"": [ { ""enum"": ""Mode"", ""name"": ""Dim"" } ] }", ExpectValue));
+            Assert.That(ok.ToFeedback(), Does.Not.Contain("열거형 값을 넣을 수 없다"));
+        }
+
+        [Test]
+        public void 엔진_형식_자리에_컴포넌트_객체를_넣으면_그_형식_멤버를_알려_준다()
+        {
+            const string lamp = @"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"" }";
+            var bad = Validate(Plan(CreateDial, lamp, @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Point"", ""args"": [ { ""ref"": ""lamp"" } ] }", ExpectValue));
+            var text = bad.ToFeedback();
+            Assert.That(text, Does.Contain("Lamp 객체는 Transform 가 아니다"));
+            Assert.That(text, Does.Contain(@"{""ref"":""lamp"",""member"":""Anchor""}"));
+            var ok = Validate(Plan(CreateDial, lamp, @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Point"", ""args"": [ { ""ref"": ""lamp"", ""member"": ""Anchor"" } ] }", ExpectValue));
+            Assert.That(ok.ToFeedback(), Does.Not.Contain("가 아니다"));
         }
 
         [Test]
