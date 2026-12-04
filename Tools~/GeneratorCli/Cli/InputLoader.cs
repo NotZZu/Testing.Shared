@@ -19,6 +19,11 @@ namespace Testing.Shared.Generator.Cli
         public List<string> ExtraUsings = new List<string>();
         public List<string> ExcludeUsings = new List<string>();
 
+        /// <summary>--examples 로 읽은 검증된 case 모음. null 이면 예시를 넣지 않는다.</summary>
+        public ExamplePool Examples;
+
+        public void LoadExamples(string path) => Examples = ExamplePool.FromJson(Json.Parse(File.ReadAllText(path, Encoding.UTF8)));
+
         public static GenerationInputs Load(string dir)
         {
             var g = new GenerationInputs();
@@ -101,6 +106,7 @@ namespace Testing.Shared.Generator.Cli
                     input.SeamClass = cls;
                 }
                 var targets = TargetClasses(seam);
+                if (Examples != null) input.Examples = ExamplePool.Format(Examples.Select(id, module, targets));
                 // C 분류와, Core 카탈로그가 아직 없는 기존 시험 대상은 TC 설계만 만든다.
                 var designOnly = cls == "C" || cls == "EXISTING" || targets.Count == 0;
 

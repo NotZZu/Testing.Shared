@@ -27,6 +27,12 @@ namespace Testing.Shared.Generator
         /// <summary>진입점 분석에 적힌 메서드("Class.Method"). 비공개 메서드 호출을 여기로 한정할 때 쓴다.</summary>
         public List<string> SeamMethods = new List<string>();
 
+        /// <summary>
+        /// 다른 요구사항에서 실행으로 검증된 case 예시(준비 순서와 단계 모양 참고용). 비어 있으면 쓰지 않는다.
+        /// 같은 요구사항의 예시는 넣지 않는다(정답 베끼기 방지).
+        /// </summary>
+        public string Examples;
+
         /// <summary>1단계 근거 문구가 인용할 수 있는 전체 본문.</summary>
         public string Stage1Corpus => RowText + "\n" + SpecContext;
     }
@@ -224,6 +230,12 @@ EditMode 시험 준비 규칙
                 sb.Append("## 이 요구사항의 시험 진입점(사전 분석)\n").Append(req.SeamHint.Trim()).Append('\n');
                 if (!string.IsNullOrEmpty(seamShapes)) sb.Append("진입점을 부르는 단계의 모양(인자 값은 TC 에 맞춘다):\n").Append(seamShapes);
                 sb.Append('\n');
+            }
+            if (!string.IsNullOrWhiteSpace(req.Examples))
+            {
+                sb.Append("## 참고: 같은 클래스를 쓰는 검증된 case(다른 요구사항, Unity 에서 통과했고 행동을 빼면 실패함)\n")
+                  .Append("만들기, 붙이기, 초기화, 주입, 호출의 순서와 단계 모양만 참고한다. 확인할 값과 기대값은 이번 TC 설계를 따른다.\n")
+                  .Append(req.Examples.Trim()).Append("\n\n");
             }
             sb.Append("## 요청\n").Append("TC 설계의 testCases[").Append(designIndex).Append("] 하나만 변환한다. 제목: ").Append(designTitle).Append('\n')
               .Append("case 의 designIndex 는 ").Append(designIndex).Append(" 이다. 다른 TC 는 만들지 않는다.\n")
