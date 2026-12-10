@@ -19,6 +19,8 @@ namespace Testing.Shared.Generator.Cli
            (작은 로컬 모델용: 근거 번호 선택, TC 단위 2단계 호출, 준비 순서 먼저 쓰기, JSON 스키마 강제)
   render   --data <입력 폴더> --plans <JSON 폴더> --out <파일.cs> [--class 이름] [--model-tag 표시] [--assume-as-assert true]
            (모델 호출 없이 <아이디>.design.json, <아이디>.plan.json 을 검증하고 시험 코드로 바꿈)
+  select   --candidates <계획 폴더,...> --results <결과 XML,...> --out <폴더>
+           (요구사항마다 실행 결과의 의미 있는 통과가 많은 후보 계획을 고름. 같으면 약한 시험이 적은 쪽, 같으면 앞 후보)
   repair   (generate 와 같은 인자) --plans <JSON 폴더> --failures <실패.json>
            (Unity 실행에서 실패한 case 만 실패 메시지를 주고 다시 만든다. 로컬 프로필 전용)
   prompt2  --data <입력 폴더> --plans <JSON 폴더> --reqs 아이디,...  (2단계 프롬프트를 그대로 출력. 모델 호출 없음)
@@ -55,6 +57,9 @@ namespace Testing.Shared.Generator.Cli
                     }
                     return 0;
                 }
+
+                if (cmd == "select")
+                    return CandidateSelector.Run(Require(o, "candidates").Split(','), Require(o, "results").Split(','), Require(o, "out"));
 
                 if (cmd == "render")
                 {
