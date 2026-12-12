@@ -669,7 +669,9 @@ namespace Testing.Shared.Generator
                 problem = className + "." + baseName + " 는 " + f.Type + " 형식이다. 성분은 Vector3 필드에만 x, y, z, magnitude 로 붙인다";
                 return null;
             }
-            return Tuple.Create(f.Type, f.Field ?? baseName, part);
+            // v72: 카탈로그는 같은 형식 필드를 "_walkSpeed/_runSpeed" 처럼 한 항목으로 묶는다. 묶음 이름을 그대로 읽어 MissingFieldException 이 났다
+            var actual = string.IsNullOrEmpty(f.Field) || f.Field.Contains("/") ? baseName : f.Field;
+            return Tuple.Create(f.Type, actual, part);
         }
 
         /// <summary>카탈로그 컴포넌트 객체를 그대로 넘기면 컴파일되지 않는 엔진 형식.</summary>

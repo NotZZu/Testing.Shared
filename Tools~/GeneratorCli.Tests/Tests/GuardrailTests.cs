@@ -26,7 +26,7 @@ namespace Testing.Shared.Generator.Tests
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
                 { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
-    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" }, { ""field"": ""_dir"", ""names"": [""_dir""], ""type"": ""Vector3"" } ] },
+    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" }, { ""field"": ""_dir"", ""names"": [""_dir""], ""type"": ""Vector3"" }, { ""field"": ""_lo/_hi"", ""names"": [""_lo"", ""_hi""], ""type"": ""float"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""],
     ""members"": [ { ""name"": ""Reading"", ""memberKind"": ""property"", ""signature"": ""GaugeReading {get}"", ""visibility"": ""public"" } ] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
@@ -85,6 +85,17 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(src, Does.Contain("ReadField<int>(dial, \"_input\")"));
             Assert.That(src, Does.Contain("ReadField<Vector3>(dial, \"_dir\").y"));
             Assert.That(src, Does.Contain("private static T ReadField<T>(object target, string name)"));
+        }
+
+        [Test]
+        public void 묶인_주입_필드는_묶음_이름이_아니라_고른_필드_이름으로_읽는다()
+        {
+            var r = ExecPlanValidator.Validate(Json.Parse(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                ExpectField("_hi", "greater", "0"))), "FR-X-001", 1, Catalog(), Corpus, out var plan);
+            Assert.That(r.ToFeedback(), Does.Not.Contain("actual.member"));
+            var src = NUnitRenderer.RenderFile("X", new List<RenderUnit> { new RenderUnit { Plan = plan } }, Catalog(), new RenderOptions());
+            Assert.That(src, Does.Contain("ReadField<float>(dial, \"_hi\")"));
+            Assert.That(src, Does.Not.Contain("_lo/_hi"));
         }
 
         [Test]
