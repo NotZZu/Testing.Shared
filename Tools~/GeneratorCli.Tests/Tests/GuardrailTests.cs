@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using Testing.Shared.Generator;
 
@@ -96,6 +97,15 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, DecayFor("1"), ExpectValueOnly)).ToFeedback(), Does.Contain("measureDt"));
             Assert.That(Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure, DecayFor("1", @", ""as"": ""result"""), ExpectValueOnly)).ToFeedback(), Does.Contain("결과를 받을 수 없다"));
             Assert.That(Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure, DecayFor("0"), ExpectValueOnly)).ToFeedback(), Does.Contain("0 보다 크고"));
+        }
+
+        [Test]
+        public void 진입점_모양_안내는_deltaTime_을_읽는_메서드에_forSeconds_모양을_함께_보인다()
+        {
+            var req = new RequirementInput { Id = "FR-X-001", SeamMethods = new List<string> { "Dial.Decay", "Dial.Spin" } };
+            var shapes = GenerationPipeline.SeamShapes(req, Catalog());
+            Assert.That(shapes, Does.Contain("{\"op\":\"call\",\"target\":\"dial\",\"method\":\"Decay\",\"args\":[],\"forSeconds\":1.0}"));
+            Assert.That(shapes.Split('\n').Count(l => l.Contains("forSeconds")), Is.EqualTo(1));
         }
 
         [Test]

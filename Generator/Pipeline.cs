@@ -611,6 +611,11 @@ namespace Testing.Shared.Generator
                   .Append(",\"method\":\"").Append(parts[1]).Append("\",\"args\":[...]")
                   .Append(returnsValue ? ",\"as\":\"result\"" : "").Append('}')
                   .Append(m.IsStatic ? " (static 이라 객체를 만들지 않는다)" : "").Append('\n');
+                // v75: 한 번 부르면 한 프레임만 흐른다. 시간이 쌓여야 하는 TC 는 forSeconds 모양을 쓰게 바로 옆에 보인다
+                if (m.ReadsDeltaTime && !m.IsStatic)
+                    sb.Append("  시간이 쌓여야 하면(가속, 누르고 있기, 경과 시간) measureDt 뒤에 이 모양으로 그 초만큼 반복한다: {\"op\":\"").Append(op)
+                      .Append("\",\"target\":\"").Append(var0).Append("\",\"method\":\"").Append(parts[1]).Append("\",\"args\":").Append(m.Signature.Contains("()") ? "[]" : "[...]").Append(",\"forSeconds\":1.0}")
+                      .Append(" (한 번 부르면 한 프레임, 약 0.02~0.05초만 흐른다)\n");
             }
             return sb.Length == 0 ? null : sb.ToString();
         }

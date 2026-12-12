@@ -253,7 +253,7 @@ EditMode 시험 준비 규칙
             if (!string.IsNullOrEmpty(previousFeedback))
                 sb.Append("이번에는 변환 불가를 고를 수 없다. 아래 문제를 고쳐 case 를 출력한다.\n");
             if (reasoning)
-                sb.Append("맨 앞의 reasoning 에 먼저 3~5문장으로 정리한다: 확인할 값과 그 기대값, 만들 객체와 순서(create, on, awake), 준비에 필요한 setField 나 호출, 부를 메서드가 공개인지 비공개인지와 Time.deltaTime 을 읽는지. 그다음 그 정리대로 case 를 쓴다.\n");
+                sb.Append("맨 앞의 reasoning 에 먼저 3~5문장으로 정리한다: 확인할 값과 그 기대값, 만들 객체와 순서(create, on, awake), 준비에 필요한 setField 나 호출, 부를 메서드가 공개인지 비공개인지와 Time.deltaTime 을 읽는지, 기대 결과까지 몇 초가 흘러야 하는지(Time.deltaTime 을 읽는 메서드면 forSeconds 로 그만큼 반복). 그다음 그 정리대로 case 를 쓴다.\n");
             AppendFeedback(sb, previousFeedback);
 
             var system = Stage2Sys(autoEvidence).Replace(Stage2CasesRule, Stage2SingleRule);
