@@ -56,6 +56,15 @@ namespace Testing.Shared.Generator
             sb.Append("    {\n");
             sb.Append("        [TearDown]\n");
             sb.Append("        public void TearDown() => GenHelpers.Cleanup();\n");
+            if (units.Any(u => u.Plan.Cases.Any(c => c.Steps.Any(st => st.ActualFieldType != null))))
+            {
+                // v71: 주입 가능 필드(비공개)를 읽는다. 기본 클래스에 선언된 필드도 찾는다.
+                sb.Append("\n        private static T ReadField<T>(object target, string name)\n        {\n");
+                sb.Append("            for (var t = target.GetType(); t != null; t = t.BaseType)\n            {\n");
+                sb.Append("                var f = t.GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);\n");
+                sb.Append("                if (f != null) return (T)f.GetValue(target);\n            }\n");
+                sb.Append("            throw new System.MissingFieldException(target.GetType().Name, name);\n        }\n");
+            }
 
             // 요구사항마다 따로 만든 계획이라 시험 이름이 파일 안에서 겹칠 수 있다. 겹치면 요구사항 ID 를 붙인다(겹치면 컴파일 오류).
             var usedNames = new HashSet<string>();
@@ -211,6 +220,8 @@ namespace Testing.Shared.Generator
         private static void RenderExpect(StringBuilder sb, PlanStep s, string indent)
         {
             var actual = s.ActualMember == null ? s.ActualTarget : s.ActualTarget + "." + s.ActualMember;
+            if (s.ActualFieldType != null)
+                actual = "ReadField<" + s.ActualFieldType + ">(" + s.ActualTarget + ", " + Literal(s.ActualFieldName) + ")" + (s.ActualPart != null ? "." + s.ActualPart : "");
 
             string expected = null;
             if (s.Expected != null) expected = Value(s.Expected);

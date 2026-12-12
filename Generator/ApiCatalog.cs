@@ -367,7 +367,7 @@ namespace Testing.Shared.Generator
 
                     foreach (var f in c.Inject)
                     {
-                        sb.Append("주입 가능 필드(setField): ").Append(string.Join(", ", f.Names)).Append(" : ").Append(f.Type);
+                        sb.Append("주입 가능 필드(setField 로 넣고 expect 로 읽음): ").Append(string.Join(", ", f.Names)).Append(" : ").Append(f.Type);
                         if (!string.IsNullOrEmpty(f.Note)) sb.Append(" — ").Append(f.Note);
                         sb.Append('\n');
                     }

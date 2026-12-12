@@ -884,7 +884,15 @@ namespace Testing.Shared.Generator
             var actuals = new List<object> { Obj(O("target", ResultVar), "target") };
             foreach (var name in objectClasses)
             {
-                var readable = catalog.Chain(name).SelectMany(c => c.Members).Where(m => m.IsPublic && m.MemberKind != "method").SelectMany(m => m.Names).Distinct().ToList();
+                var readable = catalog.Chain(name).SelectMany(c => c.Members).Where(m => m.IsPublic && m.MemberKind != "method").SelectMany(m => m.Names).ToList();
+                // v71: 주입 가능 필드(비공개)도 읽을 수 있다. Vector3 필드는 성분까지.
+                foreach (var f in catalog.Chain(name).SelectMany(c => c.Inject).Where(f => !string.IsNullOrEmpty(f.Type)))
+                    foreach (var n in f.Names)
+                    {
+                        readable.Add(n);
+                        if (f.Type == "Vector3") readable.AddRange(new[] { n + ".x", n + ".y", n + ".z", n + ".magnitude" });
+                    }
+                readable = readable.Distinct().ToList();
                 if (readable.Count > 0) actuals.Add(Obj(O("target", VarOf(new[] { name }), "member", En(readable)), "target", "member"));
             }
             var actual = O("anyOf", actuals);

@@ -97,6 +97,7 @@ testCases 는 1~8개다.";
 - expectLog: {""op"":""expectLog"",""pattern"":""정규식"",""level"":""Error""}  시험 중 나올 것으로 예상되는 로그를 등록한다.
 - assume: {""op"":""assume"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""why"":""확인하는 이유""}  시험 준비가 제대로 됐는지 확인한다. 검증 대상이 아니므로 evidence 는 없고, 어긋나면 시험은 실패가 아니라 '준비 오류'로 표시된다. 첫 expect 보다 앞에만 두고 case 당 4개까지 쓴다. 비교와 값은 expect 와 같다.
 - expect: {""op"":""expect"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""tolerance"":수,""evidence"":""근거""}
+  member 에는 카탈로그의 '주입 가능 필드'(비공개)도 쓸 수 있다. 동작 뒤에 바뀐 비공개 상태를 확인할 때 쓴다. Vector3 필드는 ""_velocity.y"" 처럼 x, y, z, magnitude 를 붙여 숫자로 비교한다.
   비교는 equal, notEqual, approx, greater, less, greaterOrEqual, lessOrEqual, true, false, null, notNull 이다.
   true, false, null, notNull 에는 expected 를 쓰지 않는다. approx 에서만 tolerance 를 쓴다.
   시간에 따라 줄어드는 값은 expected 를 쓰지 않고, 같은 expect 단계에 expectedMinus 키를 둔다. expected 안에 넣지 않는다. 기대값은 '시작값 - dt' 이고 equal, approx 에서만 쓴다.

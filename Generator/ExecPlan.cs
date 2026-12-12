@@ -42,6 +42,10 @@ namespace Testing.Shared.Generator
         // expect
         public string ActualTarget;
         public string ActualMember;
+        /// <summary>v71: actual.member 가 카탈로그의 주입 가능 필드(비공개)일 때 그 필드의 형식, 실제 필드 이름, Vector3 성분.</summary>
+        public string ActualFieldType;
+        public string ActualFieldName;
+        public string ActualPart;
         public string Is;
         public PlanValue Expected;
         public PlanValue ExpectedMinusValue;
@@ -338,7 +342,7 @@ namespace Testing.Shared.Generator
                     if (step.ExpectedMinusDt != null && st.MeasureAt.TryGetValue(step.ExpectedMinusDt, out var at) && st.LastDtReadingCall < at)
                         result.Add(path + ".expectedMinus", "'시작값 - dt' 를 기대하려면 measureDt 뒤에 Time.deltaTime 을 읽는 메서드(카탈로그에 '(Time.deltaTime 을 읽음)' 표시)를 불러야 한다. 지금은 값이 줄어들 이유가 없다");
                     if (step.ActualTarget != null && step.ActualMember != null
-                        && st.InjectedAt.TryGetValue(step.ActualTarget + "." + step.ActualMember, out var inj) && st.LastAction < inj)
+                        && st.InjectedAt.TryGetValue(step.ActualTarget + "." + step.ActualMember.Split('.')[0], out var inj) && st.LastAction < inj)
                         result.Add(path + ".actual", "setField 로 넣은 " + step.ActualMember + " 값을 동작 없이 그대로 확인한다. 검증할 동작(call, invokePrivate)을 거친 뒤의 결과를 expect 한다");
                     return;
                 }
@@ -645,6 +649,29 @@ namespace Testing.Shared.Generator
             }
         }
 
+        private static readonly HashSet<string> VectorParts = new HashSet<string> { "x", "y", "z", "magnitude" };
+
+        /// <summary>
+        /// v71: "필드" 또는 "필드.성분"(Vector3 의 x, y, z, magnitude)이 카탈로그의 주입 가능 필드이면 (형식, 실제 필드 이름, 성분)을 돌려준다.
+        /// 주입 가능 필드는 setField 로 쓰는 비공개 필드라 같은 경로로 읽을 수 있다. 아니면 null 이고, 성분을 잘못 붙였으면 problem 에 사유를 둔다.
+        /// </summary>
+        private static Tuple<string, string, string> ResolveFieldRead(ApiCatalog catalog, string className, string member, out string problem)
+        {
+            problem = null;
+            if (string.IsNullOrEmpty(member)) return null;
+            var dot = member.IndexOf('.');
+            var baseName = dot < 0 ? member : member.Substring(0, dot);
+            var part = dot < 0 ? null : member.Substring(dot + 1);
+            var f = catalog.FindInjectField(className, baseName);
+            if (f == null || string.IsNullOrEmpty(f.Type)) return null;
+            if (part != null && !(f.Type == "Vector3" && VectorParts.Contains(part)))
+            {
+                problem = className + "." + baseName + " 는 " + f.Type + " 형식이다. 성분은 Vector3 필드에만 x, y, z, magnitude 로 붙인다";
+                return null;
+            }
+            return Tuple.Create(f.Type, f.Field ?? baseName, part);
+        }
+
         /// <summary>카탈로그 컴포넌트 객체를 그대로 넘기면 컴파일되지 않는 엔진 형식.</summary>
         private static readonly HashSet<string> EngineValueTypes = new HashSet<string> { "Transform", "GameObject", "Rigidbody", "Collider", "Renderer", "Camera", "Quaternion", "Vector2", "Color" };
 
@@ -826,7 +853,15 @@ namespace Testing.Shared.Generator
                         else
                         {
                             var m = catalog.FindMember(v.ClassName, step.ActualMember);
-                            if (m == null) result.Add(path + ".actual.member", v.ClassName + " 에 그런 멤버가 카탈로그에 없다: " + step.ActualMember);
+                            string fieldProblem = null;
+                            var fieldRead = m == null ? ResolveFieldRead(catalog, v.ClassName, step.ActualMember, out fieldProblem) : null;
+                            if (m == null && fieldRead != null)
+                            {
+                                // v71: 동작 뒤의 비공개 상태를 확인할 길이 없어 결과 변수를 지어내거나(정의 안 된 result) 약한 시험이 되던 문제
+                                step.ActualFieldType = fieldRead.Item1; step.ActualFieldName = fieldRead.Item2; step.ActualPart = fieldRead.Item3;
+                            }
+                            else if (m == null && fieldProblem != null) result.Add(path + ".actual.member", fieldProblem);
+                            else if (m == null) result.Add(path + ".actual.member", v.ClassName + " 에 그런 멤버가 카탈로그에 없다(공개 프로퍼티·필드나 주입 가능 필드만 읽을 수 있다): " + step.ActualMember);
                             else if (m.MemberKind == "method") result.Add(path + ".actual.member", "메서드는 읽을 수 없다. 프로퍼티·필드만 가능하다: " + step.ActualMember);
                             else if (!m.IsPublic) result.Add(path + ".actual.member", "공개 멤버가 아니라 읽을 수 없다: " + step.ActualMember);
                             else if (!isAssume) CheckNeedsState(m, v, vars, catalog, path, result);
@@ -873,6 +908,7 @@ namespace Testing.Shared.Generator
             {
                 var am = catalog.FindMember(av.ClassName, step.ActualMember);
                 var amt = am?.Signature?.Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => !Modifiers.Contains(w));
+                if (am == null && step.ActualFieldType != null) amt = step.ActualPart != null ? "float" : step.ActualFieldType;
                 var numericExpected = hasMinus || (step.Expected != null && step.Expected.Kind == ValueKind.Number);
                 if (amt == "bool" && numericExpected)
                     result.Add(path + ".expected", av.ClassName + "." + step.ActualMember + " 는 bool 이다. 숫자를 기대할 수 없다. is 를 true 또는 false 로 쓴다");

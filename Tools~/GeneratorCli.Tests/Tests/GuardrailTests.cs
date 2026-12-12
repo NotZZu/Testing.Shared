@@ -26,7 +26,7 @@ namespace Testing.Shared.Generator.Tests
                 { ""name"": ""Tick"", ""memberKind"": ""method"", ""signature"": ""void Tick()"", ""visibility"": ""public"", ""needsSet"": [""_input""] },
                 { ""name"": ""Decay"", ""memberKind"": ""method"", ""signature"": ""void Decay()"", ""visibility"": ""public"", ""readsTimeDeltaTime"": true } ],
     ""companions"": [""Gauge""],
-    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" } ] },
+    ""inject"": [ { ""field"": ""_input"", ""names"": [""_input""], ""type"": ""int"" }, { ""field"": ""_gauge"", ""names"": [""_gauge""], ""type"": ""IGauge"" }, { ""field"": ""_lamp"", ""names"": [""_lamp""], ""type"": ""Lamp"" }, { ""field"": ""_dir"", ""names"": [""_dir""], ""type"": ""Vector3"" } ] },
   { ""class"": ""Gauge"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""implements"": [""IGauge""],
     ""members"": [ { ""name"": ""Reading"", ""memberKind"": ""property"", ""signature"": ""GaugeReading {get}"", ""visibility"": ""public"" } ] },
   { ""class"": ""Lamp"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"",
@@ -69,6 +69,40 @@ namespace Testing.Shared.Generator.Tests
             var text = r.ToFeedback();
             Assert.That(text, Does.Contain("Mode 에 Blink 값이 없다"));
             Assert.That(text, Does.Contain("Dim"));
+        }
+
+        static string ExpectField(string member, string isOp = "equal", string expected = "3") =>
+            @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Spin"", ""args"": [] }," +
+            @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": """ + member + @""" }, ""is"": """ + isOp + @"""" + (expected == null ? "" : @", ""expected"": " + expected) + @", ""evidence"": """ + Quote + @""" }";
+
+        [Test]
+        public void 주입_가능_필드는_비공개여도_expect_로_읽고_Vector3_는_성분을_붙여_읽는다()
+        {
+            var r = ExecPlanValidator.Validate(Json.Parse(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial,
+                ExpectField("_input"), ExpectField("_dir.y", "greater", "0"))), "FR-X-001", 1, Catalog(), Corpus, out var plan);
+            Assert.That(r.ToFeedback(), Does.Not.Contain("actual.member"));
+            var src = NUnitRenderer.RenderFile("X", new List<RenderUnit> { new RenderUnit { Plan = plan } }, Catalog(), new RenderOptions());
+            Assert.That(src, Does.Contain("ReadField<int>(dial, \"_input\")"));
+            Assert.That(src, Does.Contain("ReadField<Vector3>(dial, \"_dir\").y"));
+            Assert.That(src, Does.Contain("private static T ReadField<T>(object target, string name)"));
+        }
+
+        [Test]
+        public void 주입_가능_필드가_아니거나_Vector3_가_아닌_필드에_성분을_붙이면_거부한다()
+        {
+            var bad = Validate(Plan(CreateDial, AwakeDial, ExpectField("_input.y"), ExpectField("_nope")));
+            var text = bad.ToFeedback();
+            Assert.That(text, Does.Contain("Dial._input 는 int 형식이다. 성분은 Vector3 필드에만"));
+            Assert.That(text, Does.Contain("공개 프로퍼티·필드나 주입 가능 필드만 읽을 수 있다): _nope"));
+        }
+
+        [Test]
+        public void 필드를_읽지_않는_계획에는_ReadField_를_넣지_않는다()
+        {
+            ExecPlanValidator.Validate(Json.Parse(Plan(CreateDial, @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }", AwakeDial, ExpectValue)), "FR-X-001", 1, Catalog(), Corpus, out var plan);
+            Assert.That(plan, Is.Not.Null);
+            var src = NUnitRenderer.RenderFile("X", new List<RenderUnit> { new RenderUnit { Plan = plan } }, Catalog(), new RenderOptions());
+            Assert.That(src, Does.Not.Contain("ReadField"));
         }
 
         [Test]
