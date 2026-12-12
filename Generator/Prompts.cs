@@ -97,6 +97,7 @@ testCases 는 1~8개다.";
 - call: {""op"":""call"",""target"":""변수"",""method"":""메서드"",""args"":[값],""as"":""결과변수""}  공개 메서드를 부른다. static 이면 target 대신 ""static"":true, ""type"":""클래스""를 쓴다. as 는 선택.
 - invokePrivate: call 과 같은 모양이다. 비공개 메서드를 부를 때 쓴다.
 - measureDt: {""op"":""measureDt"",""as"":""dt""}  Time.deltaTime 을 읽는다. Time.deltaTime 을 읽는 메서드를 부르기 전에 반드시 먼저 둔다.
+- 시간 경과: Time.deltaTime 을 읽는 메서드(Update 등)를 한 번 부르면 한 프레임(약 0.02~0.05초)만 흐른다. 몇 초에 걸쳐 쌓이는 동작(가속, 누르고 있기, 조리, 탐)은 call 이나 invokePrivate 에 ""forSeconds"": 초 를 붙여 그 시간만큼 프레임마다 반복 호출한다. 예: {""op"":""invokePrivate"",""target"":""playerCharacter"",""method"":""Update"",""args"":[],""forSeconds"":1.0}. measureDt 뒤에 두고 as 는 쓰지 않는다. 시간 인자(dt)를 받는 메서드는 forSeconds 대신 그 인자에 초를 넣는다.
 - expectLog: {""op"":""expectLog"",""pattern"":""정규식"",""level"":""Error""}  시험 중 나올 것으로 예상되는 로그를 등록한다.
 - assume: {""op"":""assume"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""why"":""확인하는 이유""}  시험 준비가 제대로 됐는지 확인한다. 검증 대상이 아니므로 evidence 는 없고, 어긋나면 시험은 실패가 아니라 '준비 오류'로 표시된다. 첫 expect 보다 앞에만 두고 case 당 4개까지 쓴다. 비교와 값은 expect 와 같다.
 - expect: {""op"":""expect"",""actual"":{""target"":""변수"",""member"":""공개 프로퍼티·필드""},""is"":""비교"",""expected"":값,""tolerance"":수,""evidence"":""근거""}

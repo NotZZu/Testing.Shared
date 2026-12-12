@@ -71,6 +71,44 @@ namespace Testing.Shared.Generator.Tests
             Assert.That(text, Does.Contain("Dim"));
         }
 
+        const string GaugeOnDial = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
+        const string Measure = @"{ ""op"": ""measureDt"", ""as"": ""dt"" }";
+        static string DecayFor(string seconds, string extra = "") =>
+            @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Decay"", ""args"": [], ""forSeconds"": " + seconds + extra + " }";
+        static readonly string ExpectValueOnly =
+            @"{ ""op"": ""expect"", ""actual"": { ""target"": ""dial"", ""member"": ""Value"" }, ""is"": ""equal"", ""expected"": 3, ""evidence"": """ + Quote + @""" }";
+
+        [Test]
+        public void forSeconds_는_deltaTime_을_읽는_메서드를_그_시간만큼_프레임마다_반복_호출한다()
+        {
+            var r = ExecPlanValidator.Validate(Json.Parse(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure, DecayFor("1.5"), ExpectValueOnly)), "FR-X-001", 1, Catalog(), Corpus, out var plan);
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+            var src = NUnitRenderer.RenderFile("X", new List<RenderUnit> { new RenderUnit { Plan = plan } }, Catalog(), new RenderOptions());
+            Assert.That(src, Does.Contain("for (int frame = 0, frames = (int)System.Math.Ceiling(1.5 / GenHelpers.MeasureDt()); frame < frames; frame++)\n                dial.Decay();"));
+        }
+
+        [Test]
+        public void forSeconds_는_시간을_읽지_않는_메서드_measureDt_없음_결과_받기_0초를_거부한다()
+        {
+            var noDt = Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure,
+                @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Spin"", ""args"": [], ""forSeconds"": 1 }", ExpectValueOnly)).ToFeedback();
+            Assert.That(noDt, Does.Contain("Time.deltaTime 을 읽지 않아"));
+            Assert.That(Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, DecayFor("1"), ExpectValueOnly)).ToFeedback(), Does.Contain("measureDt"));
+            Assert.That(Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure, DecayFor("1", @", ""as"": ""result"""), ExpectValueOnly)).ToFeedback(), Does.Contain("결과를 받을 수 없다"));
+            Assert.That(Validate(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure, DecayFor("0"), ExpectValueOnly)).ToFeedback(), Does.Contain("0 보다 크고"));
+        }
+
+        [Test]
+        public void forSeconds_가_없으면_반복문을_넣지_않는다()
+        {
+            var r = ExecPlanValidator.Validate(Json.Parse(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure,
+                @"{ ""op"": ""call"", ""target"": ""dial"", ""method"": ""Decay"", ""args"": [] }", ExpectValueOnly)), "FR-X-001", 1, Catalog(), Corpus, out var plan);
+            Assert.That(r.IsValid, Is.True, r.ToFeedback());
+            var src = NUnitRenderer.RenderFile("X", new List<RenderUnit> { new RenderUnit { Plan = plan } }, Catalog(), new RenderOptions());
+            Assert.That(src, Does.Not.Contain("frames"));
+            Assert.That(src, Does.Contain("            dial.Decay();"));
+        }
+
         [Test]
         public void 다른_열거형_자리에_열거형_값을_넣으면_거부한다()
         {

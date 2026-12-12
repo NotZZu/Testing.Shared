@@ -859,6 +859,18 @@ namespace Testing.Shared.Generator
                     variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pub), "args", args, "as", ResultVar), "op", "target", "method"));
                 if (priv.Count > 0 && !publicOnly)
                     variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(priv), "args", args, "as", ResultVar), "op", "target", "method"));
+
+                // v74: Time.deltaTime 을 읽는 메서드는 forSeconds 초 동안 프레임마다 반복 호출할 수 있다(결과는 받지 않음)
+                if (allowDeltaTime)
+                {
+                    var pubDt = methods.Where(m => m.IsPublic && m.ReadsDeltaTime).SelectMany(m => m.Names).Distinct().ToList();
+                    var privDt = methods.Where(m => !m.IsPublic && m.ReadsDeltaTime && PrivOk(m)).SelectMany(m => m.Names).Distinct().ToList();
+                    var seconds = O("type", "number");
+                    if (pubDt.Count > 0)
+                        variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pubDt), "args", args, "forSeconds", seconds), "op", "target", "method", "forSeconds"));
+                    if (privDt.Count > 0 && !publicOnly)
+                        variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(privDt), "args", args, "forSeconds", seconds), "op", "target", "method", "forSeconds"));
+                }
             }
 
             // static 메서드는 클래스 이름으로 부른다(만들 수 없는 클래스도 가능)

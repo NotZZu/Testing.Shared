@@ -36,6 +36,8 @@ namespace Testing.Shared.Generator
         public List<PlanValue> Args = new List<PlanValue>();
         public List<KeyValuePair<string, PlanValue>> Fields = new List<KeyValuePair<string, PlanValue>>();
         public PlanValue Value;
+        /// <summary>v74: call, invokePrivate 를 프레임마다 반복해 이만큼(초) 시간을 흐르게 한다. Time.deltaTime 을 읽는 메서드에만.</summary>
+        public double? ForSeconds;
         public string LogPattern;
         public string LogLevel;
 
@@ -373,7 +375,7 @@ namespace Testing.Shared.Generator
                 case "create": return ValidateCreate(obj, path, catalog, vars, step, result, c);
                 case "awake": return ValidateAwake(obj, path, catalog, vars, step, result, c);
                 case "setField": return ValidateSetField(obj, path, catalog, vars, step, result, c);
-                case "call": return ValidateCall(obj, path, catalog, vars, step, result, c);
+                case "call": return ValidateCall(obj, path, catalog, vars, hasMeasure, step, result, c);
                 case "invokePrivate": return ValidateInvokePrivate(obj, path, catalog, vars, hasMeasure, step, result, c);
                 case "measureDt":
                     if (c.Object(obj, path, new[] { "op", "as" }, new string[0]) == null) return null;
@@ -691,9 +693,9 @@ namespace Testing.Shared.Generator
         }
 
         private static PlanStep ValidateCall(Dictionary<string, object> obj, string path, ApiCatalog catalog,
-            Dictionary<string, Var> vars, PlanStep step, ValidationResult result, Checker c)
+            Dictionary<string, Var> vars, bool hasMeasure, PlanStep step, ValidationResult result, Checker c)
         {
-            if (c.Object(obj, path, new[] { "op", "method" }, new[] { "target", "args", "as", "static", "type" }) == null) return null;
+            if (c.Object(obj, path, new[] { "op", "method" }, new[] { "target", "args", "as", "static", "type", "forSeconds" }) == null) return null;
             step.Method = c.String(obj, "method", path);
             step.Static = obj.TryGetValue("static", out var sv) && sv is bool sb && sb;
 
@@ -735,6 +737,7 @@ namespace Testing.Shared.Generator
             DefineResult(obj, step, vars, path, result, c);
             if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
             if (className != null && step.Method != null) SetResultClass(catalog.FindMember(className, step.Method), step, vars, catalog);
+            CheckForSeconds(obj, path, className != null && step.Method != null ? catalog.FindMember(className, step.Method) : null, hasMeasure, step, result);
             return step;
         }
 
@@ -750,10 +753,27 @@ namespace Testing.Shared.Generator
             result.Add(path + ".method", target.ClassName + " 는 Awake 에서 내부 참조를 채운다. " + method + " 를 부르기 전에 {\"op\":\"awake\",\"target\":\"" + targetName + "\"} 를 둔다");
         }
 
+        /// <summary>
+        /// v74: forSeconds 는 Time.deltaTime 을 읽는 메서드(Update 등)를 프레임마다 반복 호출해 그 시간만큼 흐르게 한다.
+        /// 계획 언어에 시간 경과 수단이 없어 "0.5초 가속 뒤 8.5 m/s", "Q 를 0.22초 이상 유지" 같은 시험이 한 프레임(약 0.05초)만 흘려 실패했다.
+        /// 횟수는 측정한 dt 로 렌더러가 계산하므로 measureDt 가 먼저 있어야 한다.
+        /// </summary>
+        private static void CheckForSeconds(Dictionary<string, object> obj, string path, CatalogMember m, bool hasMeasure, PlanStep step, ValidationResult result)
+        {
+            if (!obj.TryGetValue("forSeconds", out var fv)) return;
+            if (!(fv is double sec) || sec <= 0 || sec > 60) { result.Add(path + ".forSeconds", "0 보다 크고 60 이하인 초 단위 숫자여야 한다"); return; }
+            step.ForSeconds = sec;
+            if (step.As != null) result.Add(path + ".as", "forSeconds 로 반복하는 호출은 결과를 받을 수 없다. as 를 뺀다");
+            if (m != null && m.MemberKind == "method" && !m.ReadsDeltaTime)
+                result.Add(path + ".forSeconds", step.Method + " 는 Time.deltaTime 을 읽지 않아 반복해도 시간이 흐르지 않는다. 시간 인자를 받으면 그 인자에 초를 넣고 forSeconds 를 뺀다");
+            else if (!hasMeasure)
+                result.Add(path + ".forSeconds", "forSeconds 는 측정한 dt 로 반복 횟수를 정한다. 이 단계 앞에 {\"op\":\"measureDt\",\"as\":\"dt\"} 를 둔다");
+        }
+
         private static PlanStep ValidateInvokePrivate(Dictionary<string, object> obj, string path, ApiCatalog catalog,
             Dictionary<string, Var> vars, bool hasMeasure, PlanStep step, ValidationResult result, Checker c)
         {
-            if (c.Object(obj, path, new[] { "op", "method" }, new[] { "target", "args", "as", "static", "type" }) == null) return null;
+            if (c.Object(obj, path, new[] { "op", "method" }, new[] { "target", "args", "as", "static", "type", "forSeconds" }) == null) return null;
             step.Method = c.String(obj, "method", path);
             step.Static = obj.TryGetValue("static", out var sv) && sv is bool sb && sb;
 
@@ -797,6 +817,7 @@ namespace Testing.Shared.Generator
             DefineResult(obj, step, vars, path, result, c);
             if (className != null && step.Method != null) CheckSignature(catalog.FindMember(className, step.Method), step, vars, catalog, path, result);
             if (className != null && step.Method != null) SetResultClass(catalog.FindMember(className, step.Method), step, vars, catalog);
+            CheckForSeconds(obj, path, className != null && step.Method != null ? catalog.FindMember(className, step.Method) : null, hasMeasure, step, result);
             return step;
         }
 

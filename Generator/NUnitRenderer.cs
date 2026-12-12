@@ -144,6 +144,17 @@ namespace Testing.Shared.Generator
             yield return s.ExpectedMinusValue;
         }
 
+        /// <summary>
+        /// v74: forSeconds 가 있으면 그 시간만큼 프레임마다 반복하는 for 머리와 한 단계 깊은 들여쓰기를, 없으면 들여쓰기만 돌려준다.
+        /// 횟수는 측정한 Time.deltaTime 으로 올림 계산해 흐른 시간이 forSeconds 이상이 되게 한다.
+        /// </summary>
+        private static string Repeat(PlanStep s, string indent)
+        {
+            if (s.ForSeconds == null) return indent;
+            var sec = s.ForSeconds.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            return indent + "for (int frame = 0, frames = (int)System.Math.Ceiling(" + sec + " / GenHelpers.MeasureDt()); frame < frames; frame++)\n" + indent + "    ";
+        }
+
         private static void RenderStep(StringBuilder sb, PlanStep s, ApiCatalog catalog)
         {
             const string I = "            ";
@@ -175,7 +186,7 @@ namespace Testing.Shared.Generator
                 case "call":
                 {
                     var receiver = s.Static ? s.Type : s.Target;
-                    sb.Append(I);
+                    sb.Append(Repeat(s, I));
                     if (s.As != null) sb.Append("var ").Append(s.As).Append(" = ");
                     sb.Append(receiver).Append('.').Append(s.Method).Append('(').Append(string.Join(", ", s.Args.Select(Value))).Append(");\n");
                     break;
@@ -183,7 +194,7 @@ namespace Testing.Shared.Generator
 
                 case "invokePrivate":
                 {
-                    sb.Append(I);
+                    sb.Append(Repeat(s, I));
                     if (s.As != null) sb.Append("var ").Append(s.As).Append(" = ");
                     var args = s.Args.Count == 0 ? "" : ", " + string.Join(", ", s.Args.Select(Value));
                     if (s.Static)
