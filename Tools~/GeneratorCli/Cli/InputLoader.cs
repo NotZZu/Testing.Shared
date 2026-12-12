@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Testing.Shared.Generator;
 
 namespace Testing.Shared.Generator.Cli
 {
@@ -21,6 +22,14 @@ namespace Testing.Shared.Generator.Cli
 
         /// <summary>--examples 로 읽은 검증된 case 모음. null 이면 예시를 넣지 않는다.</summary>
         public ExamplePool Examples;
+
+        /// <summary>v73: --source 로 읽은 게임 소스 색인. null 이면 구현 발췌를 넣지 않는다.</summary>
+        public SourceIndex Source;
+
+        /// <summary>v73: 요구사항당 구현 발췌 최대 글자 수.</summary>
+        public int SourceMaxChars = 3500;
+
+        public void LoadSource(string dir) => Source = SourceIndex.FromDirectory(dir);
 
         public void LoadExamples(string path) => Examples = ExamplePool.FromJson(Json.Parse(File.ReadAllText(path, Encoding.UTF8)));
 
@@ -107,6 +116,7 @@ namespace Testing.Shared.Generator.Cli
                 }
                 var targets = TargetClasses(seam);
                 if (Examples != null) input.Examples = ExamplePool.Format(Examples.Select(id, module, targets));
+                if (Source != null && input.SeamMethods.Count > 0) input.SourceExcerpt = Source.Excerpt(input.SeamMethods, SourceMaxChars);
                 // C 분류와, Core 카탈로그가 아직 없는 기존 시험 대상은 TC 설계만 만든다.
                 var designOnly = cls == "C" || cls == "EXISTING" || targets.Count == 0;
 

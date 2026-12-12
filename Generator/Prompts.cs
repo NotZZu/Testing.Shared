@@ -33,6 +33,9 @@ namespace Testing.Shared.Generator
         /// </summary>
         public string Examples;
 
+        /// <summary>v73: 시험 진입점 메서드의 구현과 그 클래스 필드 선언(--source). 비어 있으면 넣지 않는다.</summary>
+        public string SourceExcerpt;
+
         /// <summary>1단계 근거 문구가 인용할 수 있는 전체 본문.</summary>
         public string Stage1Corpus => RowText + "\n" + SpecContext;
     }
@@ -230,6 +233,12 @@ EditMode 시험 준비 규칙
                 sb.Append("## 이 요구사항의 시험 진입점(사전 분석)\n").Append(req.SeamHint.Trim()).Append('\n');
                 if (!string.IsNullOrEmpty(seamShapes)) sb.Append("진입점을 부르는 단계의 모양(인자 값은 TC 에 맞춘다):\n").Append(seamShapes);
                 sb.Append('\n');
+            }
+            if (!string.IsNullOrWhiteSpace(req.SourceExcerpt))
+            {
+                sb.Append("## 진입점 구현 코드(게임 소스 발췌)\n")
+                  .Append("진입점이 원하는 경로로 가려면 무엇을 만들고 어떤 필드에 어떤 값을 넣고 어떤 순서로 불러야 하는지 이 코드로 확인한다. 기대값은 코드가 아니라 TC 설계와 명세 근거를 따른다.\n")
+                  .Append("```csharp\n").Append(req.SourceExcerpt.Trim()).Append("\n```\n\n");
             }
             if (!string.IsNullOrWhiteSpace(req.Examples))
             {
