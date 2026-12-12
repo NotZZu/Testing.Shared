@@ -596,7 +596,8 @@ namespace Testing.Shared.Generator
                         var member = catalog.FindMember(mv.ClassName, value.RefMember);
                         var mt = member?.Signature?.Split(new[] { ' ', '{' }, StringSplitOptions.RemoveEmptyEntries)
                             .FirstOrDefault(w => !Modifiers.Contains(w));
-                        if (string.IsNullOrEmpty(mt)) return null;
+                        if (string.IsNullOrEmpty(mt))
+                            return catalog.Has(t) ? mv.ClassName + "." + value.RefMember + " 는 형식을 " + t + " 로 확인할 수 없다. " + t + " 자리에는 " + t + " 객체 변수를 그대로 넣는다" : null;
                         var memberNumeric = NumericTypes.Contains(mt);
                         if (numeric != memberNumeric && (numeric || memberNumeric || t == "bool" || mt == "bool"))
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다";
@@ -611,6 +612,11 @@ namespace Testing.Shared.Generator
                         if (catalog.Has(t) && !catalog.Has(mt) && mt != t && (mt.Contains("<") || mt.Contains("[") || memberNumeric || mt == "bool" || mt == "string" || mt == "Vector3"
                             || catalog.EnumTypeNames.Contains(mt)))
                             return mv.ClassName + "." + value.RefMember + " 는 " + mt + " 형식이다. " + t + " 가 필요하다";
+                        // v76: 카탈로그가 여러 필드를 "Type/Choppable/..." 한 항목(시그니처 "public fields")으로 묶으면 멤버 형식을 알 수 없다.
+                        // 그런 멤버(IngredientDefinition.Type, 실제는 열거형)를 Carryable 자리에 넣은 계획이 검증을 통과해 생성 파일 전체가 컴파일 오류로 멈췄다.
+                        // 클래스 자리에는 형식이 그 클래스로 확인되는 값만 넣는다.
+                        if (catalog.Has(t) && !catalog.Has(mt) && mt != t)
+                            return mv.ClassName + "." + value.RefMember + " 는 형식을 " + t + " 로 확인할 수 없다. " + t + " 자리에는 " + t + " 객체 변수를 그대로 넣는다";
                         return null;
                     }
                     if (numeric || t == "bool" || t == "string" || t == "Vector3")

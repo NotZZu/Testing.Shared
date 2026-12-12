@@ -39,7 +39,8 @@ namespace Testing.Shared.Generator.Tests
   { ""class"": ""Bulb"", ""namespace"": ""Demo.Core"", ""kind"": ""component"", ""baseClass"": ""MonoBehaviour"", ""lifecycle"": [],
     ""members"": [ { ""name"": ""Screw"", ""memberKind"": ""method"", ""signature"": ""void Screw()"", ""visibility"": ""public"" } ] },
   { ""class"": ""Preset"", ""namespace"": ""Demo.Data"", ""kind"": ""scriptable"", ""baseClass"": ""ScriptableObject"",
-    ""members"": [ { ""name"": ""Mode"", ""memberKind"": ""field"", ""signature"": ""Mode"", ""visibility"": ""public"" } ] }
+    ""members"": [ { ""name"": ""Mode"", ""memberKind"": ""field"", ""signature"": ""Mode"", ""visibility"": ""public"" },
+                { ""name"": ""Tag/Note"", ""names"": [""Tag"", ""Note""], ""memberKind"": ""field"", ""signature"": ""public fields"", ""visibility"": ""public"" } ] }
 ] }";
 
         const string Corpus = "다이얼 값은 3 이다";
@@ -106,6 +107,20 @@ namespace Testing.Shared.Generator.Tests
             var shapes = GenerationPipeline.SeamShapes(req, Catalog());
             Assert.That(shapes, Does.Contain("{\"op\":\"call\",\"target\":\"dial\",\"method\":\"Decay\",\"args\":[],\"forSeconds\":1.0}"));
             Assert.That(shapes.Split('\n').Count(l => l.Contains("forSeconds")), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void 형식을_알_수_없는_묶인_멤버나_없는_멤버를_클래스_자리에_넣으면_거부한다()
+        {
+            var g = @"{ ""op"": ""create"", ""as"": ""g"", ""type"": ""Gauge"", ""on"": ""dial"" }";
+            var p = @"{ ""op"": ""create"", ""as"": ""p"", ""type"": ""Preset"" }";
+            var grouped = Validate(Plan(CreateDial, g, p, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""p"", ""member"": ""Tag"" } }", AwakeDial, ExpectValue)).ToFeedback();
+            Assert.That(grouped, Does.Contain("Preset.Tag 는 형식을 Lamp 로 확인할 수 없다"));
+            var missing = Validate(Plan(CreateDial, g, p, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""p"", ""member"": ""Nope"" } }", AwakeDial, ExpectValue)).ToFeedback();
+            Assert.That(missing, Does.Contain("Lamp 로 확인할 수 없다"));
+            var lamp = @"{ ""op"": ""create"", ""as"": ""lamp"", ""type"": ""Lamp"" }";
+            var ok = Validate(Plan(CreateDial, g, lamp, @"{ ""op"": ""setField"", ""target"": ""dial"", ""field"": ""_lamp"", ""value"": { ""ref"": ""lamp"" } }", AwakeDial, ExpectValue)).ToFeedback();
+            Assert.That(ok, Does.Not.Contain("확인할 수 없다"));
         }
 
         [Test]
