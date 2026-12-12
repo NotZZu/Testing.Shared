@@ -124,6 +124,18 @@ namespace Testing.Shared.Generator.Tests
         }
 
         [Test]
+        public void 구조화_스키마의_forSeconds_모양은_args_를_필수로_두어_args_뒤에_forSeconds_를_쓸_수_있다()
+        {
+            var schema = Schemas.Stage2Case(Catalog(), new List<string> { "Dial", "Gauge" }, true, 0);
+            var i = schema.IndexOf("\"forSeconds\"", System.StringComparison.Ordinal);
+            Assert.That(i, Is.GreaterThan(0));
+            var req = schema.IndexOf("\"required\"", i, System.StringComparison.Ordinal);
+            var reqText = schema.Substring(req, schema.IndexOf(']', req) - req);
+            Assert.That(reqText, Does.Contain("\"args\""));
+            Assert.That(reqText.IndexOf("\"args\"", System.StringComparison.Ordinal), Is.LessThan(reqText.IndexOf("\"forSeconds\"", System.StringComparison.Ordinal)));
+        }
+
+        [Test]
         public void forSeconds_가_없으면_반복문을_넣지_않는다()
         {
             var r = ExecPlanValidator.Validate(Json.Parse(Plan(CreateDial, GaugeOnDial, AwakeDial, Measure,

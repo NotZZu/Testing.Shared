@@ -861,15 +861,17 @@ namespace Testing.Shared.Generator
                     variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(priv), "args", args, "as", ResultVar), "op", "target", "method"));
 
                 // v74: Time.deltaTime 을 읽는 메서드는 forSeconds 초 동안 프레임마다 반복 호출할 수 있다(결과는 받지 않음)
+                // v77: 문법 제약 출력은 필수 속성을 선택 속성보다 먼저 쓰게 한다. forSeconds 만 필수이면 "args" 를 먼저 쓴 순간 이 모양을 벗어나
+                // forSeconds 를 쓸 수 없었다(v75, f76 에서 reasoning 에는 70번 나왔으나 단계에는 0번). args 도 필수로 두어 args 다음에 오게 한다.
                 if (allowDeltaTime)
                 {
                     var pubDt = methods.Where(m => m.IsPublic && m.ReadsDeltaTime).SelectMany(m => m.Names).Distinct().ToList();
                     var privDt = methods.Where(m => !m.IsPublic && m.ReadsDeltaTime && PrivOk(m)).SelectMany(m => m.Names).Distinct().ToList();
                     var seconds = O("type", "number");
                     if (pubDt.Count > 0)
-                        variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pubDt), "args", args, "forSeconds", seconds), "op", "target", "method", "forSeconds"));
+                        variants.Add(Obj(O("op", En(new[] { "call" }), "target", v, "method", En(pubDt), "args", args, "forSeconds", seconds), "op", "target", "method", "args", "forSeconds"));
                     if (privDt.Count > 0 && !publicOnly)
-                        variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(privDt), "args", args, "forSeconds", seconds), "op", "target", "method", "forSeconds"));
+                        variants.Add(Obj(O("op", En(new[] { "invokePrivate" }), "target", v, "method", En(privDt), "args", args, "forSeconds", seconds), "op", "target", "method", "args", "forSeconds"));
                 }
             }
 
